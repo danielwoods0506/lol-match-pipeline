@@ -42,10 +42,38 @@ pytest
 
 Get a development key at <https://developer.riotgames.com>. Never commit `.env`.
 
+On Windows (PowerShell), activate the virtual environment with `.venv\Scripts\Activate.ps1`
+and copy the env file with `copy .env.example .env`.
+
+## Running the collector
+
+The collector runs on the home desktop. It samples players evenly per tier, collects their
+ranked solo match IDs, then downloads each match and its timeline to `data/raw/`.
+Progress is saved in `data/collector.sqlite`, so it can be stopped at any time
+(Ctrl+C, key expiry, restart) and the same command picks up where it left off.
+
+```bash
+# Pilot: ~300 matches per tier group, only games since the given date
+lolpipe-collect run --target-per-group 300 --since 2026-12-01
+
+# Check progress (works from another terminal while it runs)
+lolpipe-collect status
+
+# Full run later: raise the target; already-downloaded matches are skipped
+lolpipe-collect run --target-per-group 2000 --since 2026-12-01
+```
+
+- Development keys expire every 24 hours. When that happens the collector stops with a
+  message; put the new key in `.env` and run the same command again.
+- Keep the computer from sleeping during long runs (Windows: Settings → Power; macOS:
+  prefix the command with `caffeinate -i`).
+- Logs go to `data/collector.log`.
+
 ## Status
 
 - [x] Project skeleton, config, CI
-- [ ] Collector: tier-stratified player sampling → match IDs → match + timeline download
+- [x] Collector: tier-stratified player sampling → match IDs → match + timeline download
+- [ ] Pilot run (300 matches per group)
 - [ ] Raw → Parquet storage
 - [ ] Star schema + `fact_team_minute` transform
 - [ ] Data-quality checks
