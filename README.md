@@ -69,13 +69,23 @@ lolpipe-collect run --target-per-group 2000 --since 2026-12-01
   prefix the command with `caffeinate -i`).
 - Logs go to `data/collector.log`.
 
+## Building the tables
+
+```bash
+lolpipe-transform
+```
+
+Reads every downloaded match and writes `fact_match`, `fact_participant` and
+`fact_team_minute` as Parquet files in `data/processed/`. Columns are described in
+[`docs/data_dictionary.md`](docs/data_dictionary.md).
+
 ## Status
 
 - [x] Project skeleton, config, CI
 - [x] Collector: tier-stratified player sampling → match IDs → match + timeline download
 - [ ] Pilot run (300 matches per group)
-- [ ] Raw → Parquet storage
-- [ ] Star schema + `fact_team_minute` transform
+- [x] Transform: raw JSON → Parquet fact tables (`fact_match`, `fact_participant`, `fact_team_minute`)
+- [ ] Load into Postgres star schema
 - [ ] Data-quality checks
 - [ ] Analysis 1: stomp rate by tier group
 - [ ] Analysis 2: early-surrender patterns
