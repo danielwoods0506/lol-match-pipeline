@@ -48,12 +48,25 @@ Participants are mapped to teams with `teamId` from match-v5, not by participant
 - Report associations, not causes.
 - Expect class imbalance in the surrender label.
 
-## Collector requirements
+## Collector
 
-- Respect the API rate limits; back off on HTTP 429 using `Retry-After`.
-- Resumable: skip `matchId`s already downloaded, so it can stop and restart (dev keys expire daily).
-- API key comes from the environment only.
+Runs on the **home desktop** (decided 2026-12-12). Code lives in `src/lolpipe/ingest/`.
+
+- **Steps:** `sample` (players per tier) → `discover` (match IDs per player) → `download`
+  (match + timeline). `run` does all three.
+- **Rate limits:** one client-side limiter per routing host (`na1`, `americas`), defaulting to
+  development-key limits; HTTP 429 waits for `Retry-After`; 5xx and network errors retry with backoff.
+- **Resumable:** state lives in `data/collector.sqlite`. Players and match IDs are inserted once;
+  raw files are written atomically; finished matches are never fetched again.
+  401/403 (expired dev key) stops the run with instructions.
+- **Balanced:** downloads take one match per tier group in turn, so a stopped run still has
+  similar counts per group.
+- **Duplicates:** a match keeps the tier group of the first player it was found through;
+  later sightings increment `seen_count` (reported by `status`).
+- **Raw layout:** `data/raw/matches/<matchId>.json.gz`, `data/raw/timelines/<matchId>.json.gz`.
+- **Known limitation:** players are sampled from the first league pages of each division,
+  which may not be a uniform sample of the division.
 
 ## Open decisions
 
-- Where the collector runs: a small cloud VM (always on, also covers "cloud basics") or the home desktop.
+- None right now.
