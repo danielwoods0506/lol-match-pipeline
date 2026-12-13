@@ -23,6 +23,9 @@ Decisions made so far. Update this file when a decision changes.
 - Master, Grandmaster and Challenger players come from the apex-league endpoints, not the per-division entries.
 - Deduplicate on `matchId`. Expect many duplicates in `gm_challenger` (small player pool).
 - **Pilot:** ~300 matches per group to validate the pipeline and measure the early-surrender rate.
+- **Pilot finding:** with 42 players, `iron_emerald` yielded only 219 match IDs since 2026-12-01
+  (lower tiers play fewer ranked games), versus 300+ for the other groups. Sample more players
+  for that group (`--players-per-group 80 --groups iron_emerald`).
 - **Target:** ~2,000 matches per group. Increase a group only if it has too few early-surrender games
   (aim for roughly 10–20 surrender cases per model feature).
 
@@ -31,16 +34,24 @@ Decisions made so far. Update this file when a decision changes.
 - **Remake:** game duration under 300 s. Excluded from both analyses, since remakes can carry the early-surrender flag.
 - **Gold difference at 15:** team 100 total gold minus team 200 total gold, from the minute-15 timeline frame.
 - **Stomp:** |gold difference at 15| ≥ threshold, reported at 3k / 5k / 8k rather than a single cut-off.
-- **Early surrender:** `gameEndedInEarlySurrender = true` and not a remake. Check the current surrender rules for the analysed patches.
+- **Early surrender:** a surrender (`gameEndedInSurrender`) that ended the game **before 20:00**,
+  remakes excluded. Changed 2026-12-13 after the pilot: across the first ~250 non-remake
+  games, Riot's `gameEndedInEarlySurrender` flag was set only on remakes, while real surrenders
+  already happen from 15:00 (the most common surrender minute was 15). Early-surrender rate in
+  the pilot so far: about 6% (diamond_master), 9% (iron_emerald), 12% (gm_challenger).
 
-## Data model (first pass)
+## Data model
+
+Built by `lolpipe-transform` (`src/lolpipe/transform/`); columns in [`data_dictionary.md`](data_dictionary.md).
 
 - `fact_match` — one row per match (duration, patch, tier group, surrender flags, winner)
 - `fact_participant` — one row per player per match
-- `fact_team_minute` — one row per team per minute: total gold, total XP, kills, towers, dragons (cumulative)
-- `dim_champion`, `dim_item`, `dim_patch`
+- `fact_team_minute` — one row per team per minute: gold, XP, CS, kills, deaths, structures,
+  epic monsters, max deaths by one player (all cumulative)
+- Later: `dim_champion`, `dim_patch`, and loading into Postgres
 
 Participants are mapped to teams with `teamId` from match-v5, not by participant number.
+Kills are credited by the victim's team, so executions count.
 
 ## Analysis rules
 

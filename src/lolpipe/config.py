@@ -10,6 +10,9 @@ from dotenv import load_dotenv
 
 RANKED_SOLO_QUEUE_ID = 420
 REMAKE_MAX_SECONDS = 300
+# Riot's gameEndedInEarlySurrender flag only marks remakes in current data, so an "early
+# surrender" is defined by time: a surrender that ended the game before 20:00.
+EARLY_SURRENDER_MAX_SECONDS = 20 * 60
 
 TIER_GROUPS: dict[str, tuple[str, ...]] = {
     "iron_emerald": ("IRON", "BRONZE", "SILVER", "GOLD", "PLATINUM", "EMERALD"),
