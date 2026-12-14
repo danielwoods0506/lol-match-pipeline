@@ -85,7 +85,7 @@ Reads every downloaded match and writes `fact_match`, `fact_team`, `fact_partici
 lolpipe-quality
 ```
 
-Runs 11 checks (duplicates, missing players or minutes, timeline totals vs Riot's own totals,
+Runs 12 checks (duplicates, missing players or minutes, timeline totals vs Riot's own totals,
 invalid values, contradictory labels), prints PASS/FAIL for each and writes
 `data/processed/quality_report.json`. Exits with status 1 if any check fails.
 
