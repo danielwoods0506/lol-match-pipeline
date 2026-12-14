@@ -72,6 +72,18 @@ any failure so a scheduled run can stop before analysis. The key accuracy check 
 team's end-of-game totals from timeline events and compares them with Riot's own totals
 (`fact_team`). List of checks: [`data_dictionary.md`](data_dictionary.md#data-quality).
 
+## Analysis 1 (done)
+
+`src/lolpipe/analysis/stomps.py`, run with `lolpipe-analyze stomps`; outputs (aggregates only,
+no player IDs) are committed under `results/analysis1/`.
+
+- Sample: non-remake games with a 15:00 frame (5,821 of 6,000).
+- Rates use 95% Wilson intervals; group differences use a chi-square test (df = 2, closed-form
+  p-value, so no SciPy dependency).
+- Robustness: the 5k stomp rate moves by up to ~3.5 points between patches 16.23 and 16.24
+  within a group. Grandmaster–Challenger is highest in both patches, but Iron–Emerald and
+  Diamond–Master swap places, which supports reading the group differences as small.
+
 ## Analysis rules
 
 - Surrender features use only values from **before** the surrender (minute-14 snapshot). No end-of-game stats (data leakage).
