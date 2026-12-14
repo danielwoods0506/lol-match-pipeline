@@ -143,10 +143,11 @@ def parse_timeline(timeline: dict[str, Any], team_of: dict[int, int]) -> list[di
     frames = info["frames"]
 
     events = sorted(
-        (e for f in frames for e in f.get("events", []) if _team_credit(e, team_of)),
+        (e for f in frames for e in f.get("events", [])
+         if _team_credit(e, team_of) or _is_champion_death(e, team_of)),
         key=lambda e: e["timestamp"],
     )
-    totals = {t: dict.fromkeys(TEAM_MINUTE_COUNTERS, 0) for t in TEAMS}
+    totals = {t: dict.fromkeys((*TEAM_MINUTE_COUNTERS, "deaths"), 0) for t in TEAMS}
     player_deaths = dict.fromkeys(team_of, 0)
     rows: list[dict] = []
     i = 0
@@ -155,10 +156,15 @@ def parse_timeline(timeline: dict[str, Any], team_of: dict[int, int]) -> list[di
         is_final = index == len(frames) - 1 and index > 0
         while i < len(events) and events[i]["timestamp"] <= ts:
             event = events[i]
-            team, column = _team_credit(event, team_of)
-            totals[team][column] += 1
-            if event["type"] == "CHAMPION_KILL" and event.get("victimId") in player_deaths:
-                player_deaths[event["victimId"]] += 1
+            credit = _team_credit(event, team_of)
+            if credit:
+                team, column = credit
+                totals[team][column] += 1
+            if _is_champion_death(event, team_of):
+                # every death counts for the victim's team, even one to a monster
+                victim = event["victimId"]
+                totals[team_of[victim]]["deaths"] += 1
+                player_deaths[victim] += 1
             i += 1
 
         minute = None if is_final else round(ts / 60000)
@@ -182,10 +188,25 @@ def parse_timeline(timeline: dict[str, Any], team_of: dict[int, int]) -> list[di
                 "timestamp_ms": ts,
                 **per_team[team],
                 **totals[team],
-                "deaths": totals[other(team)]["kills"],
                 "max_player_deaths": max(deaths_by_player, default=0),
             })
     return rows
+
+
+def _is_champion_death(event: dict, team_of: dict[int, int]) -> bool:
+    return event.get("type") == "CHAMPION_KILL" and event.get("victimId") in team_of
+
+
+def is_monster_death(event: dict) -> bool:
+    """A champion killed by a neutral monster (Baron, dragon, jungle camp), not by the enemy.
+
+    Riot's team kill totals leave these out, while executions by towers and minions count.
+    The last entry of victimDamageReceived is the killing source.
+    """
+    if event.get("killerId") != 0:
+        return False
+    received = event.get("victimDamageReceived") or []
+    return bool(received) and received[-1].get("type") == "MONSTER"
 
 
 def _team_credit(event: dict, team_of: dict[int, int]) -> tuple[int, str] | None:
@@ -193,8 +214,10 @@ def _team_credit(event: dict, team_of: dict[int, int]) -> tuple[int, str] | None
     kind = event.get("type")
     if kind == "CHAMPION_KILL":
         victim_team = team_of.get(event.get("victimId"))
+        if not victim_team or is_monster_death(event):
+            return None
         # credit by victim so executions (killerId 0: tower/minion) still count
-        return (other(victim_team), "kills") if victim_team else None
+        return (other(victim_team), "kills")
     if kind == "BUILDING_KILL":
         owner = event.get("teamId")  # team that LOST the building
         column = {"TOWER_BUILDING": "towers_destroyed",

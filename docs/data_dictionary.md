@@ -32,7 +32,7 @@ Column names match `fact_team_minute`, so the last timeline frame can be checked
 | Column | Meaning |
 |---|---|
 | `win` | Whether the team won. |
-| `kills` | Champion kills, including executions. |
+| `kills` | Champion kills, including executions by towers/minions, excluding deaths to neutral monsters. |
 | `towers_destroyed`, `inhibitors_destroyed` | Enemy structures destroyed. |
 | `dragons`, `heralds`, `grubs`, `barons` | Epic monsters taken. |
 | `first_blood`, `first_tower` | Whether the team got the first kill / first tower. |
@@ -64,8 +64,8 @@ frame's timestamp**.
 | `is_final_frame` | True for the end-of-game frame. Use it for end-of-game state. |
 | `timestamp_ms` | Exact frame time since game start. |
 | `total_gold`, `total_xp`, `cs` | Sum over the team's 5 players (`cs` = lane + jungle minions). |
-| `kills` | Enemy champions killed. Includes executions (killed by a tower or minion), so it matches Riot's team champion-kill count, which can be 1–2 higher than the sum of player kills. |
-| `deaths` | The other team's `kills`. |
+| `kills` | Enemy champions killed. Includes executions by towers and minions, but **not deaths to neutral monsters** (Baron, dragons, jungle camps), matching how Riot counts team kills. Can be 1–2 higher than the sum of player kills. |
+| `deaths` | Every death of this team's champions, **including** deaths to neutral monsters. So `deaths` can be higher than the other team's `kills`. |
 | `max_player_deaths` | The most deaths by any single player on the team so far. Used to test whether one struggling player is linked to early surrenders. |
 | `towers_destroyed`, `inhibitors_destroyed`, `plates_destroyed` | Enemy structures destroyed. |
 | `dragons`, `heralds`, `grubs`, `barons` | Epic monsters taken. |
@@ -83,11 +83,18 @@ frame's timestamp**.
 | completeness | `ten_players_two_teams` | missing or duplicated players or teams |
 | completeness | `timeline_no_gaps` | missing minutes in a timeline |
 | completeness | `timeline_reaches_game_end` | a timeline that stops before the game ended |
-| accuracy | `final_frame_matches_riot` | counters rebuilt from events disagreeing with Riot's totals |
+| accuracy | `final_frame_matches_riot` | structure and epic-monster counters rebuilt from events disagreeing with Riot's totals (must match exactly) |
+| accuracy | `kills_match_riot` | kill counts disagreeing with Riot's totals. Tolerance: up to 1% of matches may be off, by at most 2 kills per team (see below) |
 | accuracy | `counters_never_decrease` | ordering or parsing bugs in cumulative counters |
 | validity | `valid_match_fields` | wrong queue, missing patch/start time, invalid winner |
 | consistency | `wins_agree` | winner disagreeing between match, team and players |
 | consistency | `surrender_labels_consistent` | contradictory surrender labels |
+
+**Why kills have a tolerance:** Riot's team kill totals leave out deaths to neutral monsters.
+The transform detects these from the killing source (the last entry of `victimDamageReceived`
+is a monster). Before this rule, 82 of 6,000 matches (1.4%) were off; after it, about 30 (0.5%),
+each by 1 kill (one by 2). The remaining cases are deaths where monster and champion damage are
+mixed, and Riot's attribution can't be reproduced exactly from the timeline.
 
 The report also summarises match counts by tier group and patch, remakes, and the date range
 of the games.

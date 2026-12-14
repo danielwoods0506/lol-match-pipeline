@@ -6,7 +6,7 @@ import pandas as pd
 import pytest
 
 from lolpipe.ingest.storage import RawStore
-from lolpipe.quality.checks import main, run_checks
+from lolpipe.quality.checks import kills_match_riot, main, run_checks
 from lolpipe.transform.build import build_tables, write_tables
 from tests.test_transform import make_match, make_timeline
 
@@ -47,7 +47,7 @@ def test_missing_minute_is_caught(tables):
 def test_wrong_kill_count_is_caught(tables):
     ft = tables["fact_team"]
     ft.loc[(ft.match_id == "NA1_1") & (ft.team_id == 100), "kills"] += 1
-    assert failed(tables)["final_frame_matches_riot"].examples == ["NA1_1"]
+    assert failed(tables)["kills_match_riot"].examples == ["NA1_1"]
 
 
 def test_decreasing_counter_is_caught(tables):
@@ -92,3 +92,24 @@ def test_cli_writes_report_and_sets_exit_code(tables, tmp_path):
     write_tables(tables, out)
     assert main(["--dir", str(out)]) == 1
     assert main(["--dir", str(tmp_path / "nowhere")]) == 2
+
+
+def kill_tables(n_matches, diffs):
+    """n matches where Riot and timeline kills agree, except the given per-match diffs."""
+    ids = [f"NA1_{i}" for i in range(n_matches)]
+    riot = pd.DataFrame({"match_id": ids, "team_id": 100, "kills": 10})
+    timeline = riot.assign(is_final_frame=True)
+    for i, d in enumerate(diffs):
+        timeline.loc[i, "kills"] += d
+    return {"fact_match": pd.DataFrame({"match_id": ids}), "fact_team": riot,
+            "fact_team_minute": timeline}
+
+
+def test_kills_tolerate_rare_off_by_one():
+    result = kills_match_riot(kill_tables(300, [1, -1]))  # 2 of 300 matches, allowed 3
+    assert result.failing == 2 and result.allowed == 3 and result.passed
+
+
+def test_kills_fail_when_mismatches_are_common_or_large():
+    assert not kills_match_riot(kill_tables(300, [1] * 10)).passed  # 10 > 1% of 300
+    assert not kills_match_riot(kill_tables(300, [3])).passed  # off by more than 2

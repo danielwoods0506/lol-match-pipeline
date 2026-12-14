@@ -60,11 +60,13 @@ Built by `lolpipe-transform` (`src/lolpipe/transform/`); columns in [`data_dicti
 - Later: `dim_champion`, `dim_patch`, and loading into Postgres
 
 Participants are mapped to teams with `teamId` from match-v5, not by participant number.
-Kills are credited by the victim's team, so executions count.
+Kills are credited by the victim's team, so executions by towers and minions count. Deaths to
+neutral monsters (Baron, dragons, jungle camps) count as deaths but not as enemy kills, matching
+Riot's team totals (found by the quality check on the full run: 82 → ~30 mismatching matches).
 
 ## Data quality
 
-`lolpipe-quality` (`src/lolpipe/quality/checks.py`) runs 11 checks over uniqueness,
+`lolpipe-quality` (`src/lolpipe/quality/checks.py`) runs 12 checks over uniqueness,
 completeness, accuracy, validity and consistency, writes `quality_report.json`, and exits 1 on
 any failure so a scheduled run can stop before analysis. The key accuracy check rebuilds each
 team's end-of-game totals from timeline events and compares them with Riot's own totals

@@ -196,3 +196,30 @@ def test_parse_teams_uses_riot_objectives():
     match = make_match()
     del match["info"]["teams"][1]["objectives"]["baron"]
     assert {r["team_id"]: r for r in parse_teams(match)}[200]["barons"] is None
+
+
+def test_death_to_monster_is_a_death_but_not_an_enemy_kill():
+    timeline = make_timeline()
+    baron_death = {
+        "type": "CHAMPION_KILL", "timestamp": 110_000, "killerId": 0, "victimId": 6,
+        "victimDamageReceived": [
+            {"name": "Ahri", "participantId": 2, "type": "OTHER"},
+            {"name": "SRU_Baron", "participantId": 0, "type": "MONSTER"},
+        ],
+    }
+    timeline["info"]["frames"][2]["events"].append(baron_death)
+    m2 = team_rows(parse_timeline(timeline, TEAM_OF), 2)
+    assert m2[200]["kills"] == 1  # unchanged: Baron got this one, not team 200
+    assert m2[100]["deaths"] == 2  # participant 7 earlier + participant 6 to Baron
+    assert m2[100]["max_player_deaths"] == 1
+
+
+def test_execution_by_tower_still_counts_as_enemy_kill():
+    timeline = make_timeline()
+    tower_execution = {
+        "type": "CHAMPION_KILL", "timestamp": 110_000, "killerId": 0, "victimId": 6,
+        "victimDamageReceived": [{"name": "Turret", "participantId": 0, "type": "TOWER"}],
+    }
+    timeline["info"]["frames"][2]["events"].append(tower_execution)
+    m2 = team_rows(parse_timeline(timeline, TEAM_OF), 2)
+    assert m2[200]["kills"] == 2 and m2[100]["deaths"] == 2

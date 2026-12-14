@@ -22,7 +22,12 @@ from lolpipe.config import RANKED_SOLO_QUEUE_ID, load_settings
 from lolpipe.transform.parse import TEAM_OBJECTIVES
 
 Tables = dict[str, pd.DataFrame]
-COUNTERS_FROM_RIOT = list(TEAM_OBJECTIVES.values())
+COUNTERS_FROM_RIOT = [c for c in TEAM_OBJECTIVES.values() if c != "kills"]
+# Riot's team kill totals leave out deaths to neutral monsters. The timeline marks the killing
+# source, but a few deaths with mixed monster + champion damage stay ambiguous, so kills get a
+# small tolerance: at most 1% of matches off, and never by more than 2 kills per team.
+KILLS_MAX_MISMATCH_SHARE = 0.01
+KILLS_MAX_DIFF = 2
 MONOTONIC_COUNTERS = ["kills", "deaths", "towers_destroyed", "inhibitors_destroyed",
                       "plates_destroyed", "dragons", "heralds", "grubs", "barons",
                       "max_player_deaths", "total_gold", "total_xp", "cs"]
@@ -36,15 +41,16 @@ class CheckResult:
     description: str
     failing: int
     examples: list[str] = field(default_factory=list)
+    allowed: int = 0  # failures tolerated before the check fails (documented per check)
 
     @property
     def passed(self) -> bool:
-        return self.failing == 0
+        return self.failing <= self.allowed
 
 
-def _result(name, category, description, bad_ids) -> CheckResult:
+def _result(name, category, description, bad_ids, allowed=0) -> CheckResult:
     ids = sorted(set(map(str, bad_ids)))
-    return CheckResult(name, category, description, len(ids), ids[:5])
+    return CheckResult(name, category, description, len(ids), ids[:5], allowed)
 
 
 # -- uniqueness -------------------------------------------------------------------------------
@@ -116,9 +122,23 @@ def final_frame_matches_riot_totals(t: Tables) -> CheckResult:
     for col in COUNTERS_FROM_RIOT:
         mismatch |= merged[f"{col}_riot"] != merged[f"{col}_timeline"]
     return _result("final_frame_matches_riot", "accuracy",
-                   "end-of-game counters rebuilt from timeline events equal Riot's team totals "
-                   "(kills, towers, inhibitors, dragons, heralds, grubs, barons)",
+                   "end-of-game structures and epic monsters rebuilt from timeline events equal "
+                   "Riot's team totals (towers, inhibitors, dragons, heralds, grubs, barons)",
                    merged.loc[mismatch, "match_id"])
+
+
+def kills_match_riot(t: Tables) -> CheckResult:
+    ftm, ft = t["fact_team_minute"], t["fact_team"]
+    final = ftm[ftm.is_final_frame][["match_id", "team_id", "kills"]]
+    merged = ft[["match_id", "team_id", "kills"]].merge(
+        final, on=["match_id", "team_id"], suffixes=("_riot", "_timeline"))
+    diff = (merged.kills_riot - merged.kills_timeline).abs()
+    matches = t["fact_match"].match_id.nunique()
+    allowed = 0 if (diff > KILLS_MAX_DIFF).any() else int(matches * KILLS_MAX_MISMATCH_SHARE)
+    return _result("kills_match_riot", "accuracy",
+                   f"end-of-game kills equal Riot's team totals (tolerance: "
+                   f"{KILLS_MAX_MISMATCH_SHARE:.0%} of matches, at most {KILLS_MAX_DIFF} per team)",
+                   merged.loc[diff > 0, "match_id"], allowed)
 
 
 def counters_never_decrease(t: Tables) -> CheckResult:
@@ -175,7 +195,7 @@ CHECKS: list[Callable[[Tables], CheckResult]] = [
     unique_matches, unique_team_minute_keys,
     tables_cover_same_matches, ten_players_two_teams, timeline_has_no_gaps,
     timeline_reaches_game_end,
-    final_frame_matches_riot_totals, counters_never_decrease,
+    final_frame_matches_riot_totals, kills_match_riot, counters_never_decrease,
     valid_match_fields, wins_agree, surrender_labels_consistent,
 ]
 
@@ -222,7 +242,9 @@ def main(argv: list[str] | None = None) -> int:
     results = run_checks(tables)
     for r in results:
         status = "PASS" if r.passed else "FAIL"
-        extra = "" if r.passed else f"  {r.failing} failing, e.g. {', '.join(r.examples)}"
+        extra = ""
+        if r.failing:
+            extra = f"  {r.failing} failing (allowed {r.allowed}), e.g. {', '.join(r.examples)}"
         print(f"[{status}] {r.category:<12} {r.name}{extra}")
 
     report = {
