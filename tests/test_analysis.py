@@ -84,3 +84,86 @@ def test_run_stomps_writes_results(tmp_path):
     run_stomps(processed, out, charts=False)
     assert (out / "stomp_rates.csv").exists() and (out / "leader_win_curve.csv").exists()
     assert "one-sided games at 15 minutes" in (out / "summary.md").read_text()
+
+
+# -- analysis 2 -------------------------------------------------------------------------------
+import numpy as np  # noqa: E402
+
+from lolpipe.analysis.cli import run_surrender  # noqa: E402
+from lolpipe.analysis.logit import fit_logit  # noqa: E402
+from lolpipe.analysis.surrender import behind_team_snapshots, surrender_curve  # noqa: E402
+
+
+def test_fit_logit_recovers_known_coefficients():
+    rng = np.random.default_rng(0)
+    x = pd.DataFrame({"a": rng.normal(size=20000), "b": rng.normal(size=20000)})
+    p = 1 / (1 + np.exp(-(-1.0 + 0.8 * x.a - 0.5 * x.b)))
+    y = pd.Series(rng.random(20000) < p)
+    fit = fit_logit(x, y).set_index("term")
+    assert fit.loc["intercept", "coef"] == pytest.approx(-1.0, abs=0.06)
+    assert fit.loc["a", "coef"] == pytest.approx(0.8, abs=0.06)
+    assert fit.loc["b", "odds_ratio"] == pytest.approx(np.exp(-0.5), abs=0.04)
+    assert (fit.or_low < fit.odds_ratio).all() and (fit.odds_ratio < fit.or_high).all()
+
+
+def surrender_tables():
+    """Game 0: red behind and surrenders at 16:00. Game 1: blue behind, plays on and wins."""
+    fm = pd.DataFrame([
+        {"match_id": "NA1_0", "tier_group": "gm_challenger", "patch": "16.24",
+         "is_remake": False, "surrender_before_15": False, "game_duration_s": 960,
+         "ended_in_early_surrender": True, "surrendering_team_id": 200, "winning_team_id": 100},
+        {"match_id": "NA1_1", "tier_group": "iron_emerald", "patch": "16.24",
+         "is_remake": False, "surrender_before_15": False, "game_duration_s": 2000,
+         "ended_in_early_surrender": False, "surrendering_team_id": None, "winning_team_id": 100},
+    ])
+    rows = []
+    for mid, blue14, red14, blue10, red10 in (("NA1_0", 30000, 24000, 20000, 18000),
+                                              ("NA1_1", 25000, 28000, 17000, 18000)):
+        for team, g14, g10, kills, deaths in ((100, blue14, blue10, 8, 3),
+                                              (200, red14, red10, 3, 8)):
+            base = {"match_id": mid, "team_id": team, "towers_destroyed": 1, "dragons": 1,
+                    "grubs": 0, "kills": kills, "max_player_deaths": deaths}
+            rows.append({**base, "minute": 14, "total_gold": g14})
+            rows.append({**base, "minute": 10, "total_gold": g10})
+    return fm, pd.DataFrame(rows)
+
+
+def test_behind_team_snapshot():
+    snap = behind_team_snapshots(*surrender_tables()).set_index("match_id")
+    assert snap.loc["NA1_0", "team_id"] == 200 and snap.loc["NA1_0", "early_surrender"]
+    assert snap.loc["NA1_0", "gold_deficit"] == 6000
+    assert snap.loc["NA1_0", "gold_trend"] == 4000  # 6k at 14:00 vs 2k at 10:00
+    assert snap.loc["NA1_0", "kill_deficit"] == 5
+    assert snap.loc["NA1_1", "team_id"] == 100 and not snap.loc["NA1_1", "early_surrender"]
+    assert snap.loc["NA1_1", "won"]
+    curve = surrender_curve(snap)
+    assert int(curve.surrenders.sum()) == 1
+
+
+def test_run_surrender_writes_results(tmp_path):
+    rng = np.random.default_rng(1)
+    fm, ftm = surrender_tables()
+    fms, ftms = [], []
+    for i in range(300):  # enough rows, with varied outcomes, for the models to fit
+        f, t = fm.copy(), ftm.copy()
+        ids = {m: f"{m}_{i}" for m in ("NA1_0", "NA1_1")}
+        f["match_id"], t["match_id"] = f.match_id.map(ids), t.match_id.map(ids)
+        f["tier_group"] = rng.choice(["iron_emerald", "diamond_master", "gm_challenger"], 2)
+        f["ended_in_early_surrender"] = rng.random(2) < 0.3
+        f["surrendering_team_id"] = [200, 100]
+        t["total_gold"] = t.total_gold + rng.integers(-2500, 2500, len(t))
+        t["kills"] = t.kills + rng.integers(0, 4, len(t))
+        t["towers_destroyed"] = rng.integers(0, 3, len(t))
+        t["dragons"] = rng.integers(0, 3, len(t))
+        t["grubs"] = rng.integers(0, 4, len(t))
+        t["max_player_deaths"] = rng.integers(0, 6, len(t))
+        fms.append(f)
+        ftms.append(t)
+    processed = tmp_path / "processed"
+    processed.mkdir()
+    pd.concat(fms).to_parquet(processed / "fact_match.parquet")
+    pd.concat(ftms).to_parquet(processed / "fact_team_minute.parquet")
+    out = tmp_path / "results2"
+    run_surrender(processed, out, charts=False)
+    assert (out / "model_full.csv").exists() and (out / "surrender_curve.csv").exists()
+    assert "early surrender" in (out / "summary.md").read_text()
