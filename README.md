@@ -1,32 +1,122 @@
 # lol-match-pipeline
 
-An end-to-end data pipeline on League of Legends ranked match data, built to answer two
-player-experience questions:
+An end-to-end data pipeline on League of Legends ranked games: it collects matches from the
+Riot API, turns raw JSON into tested Parquet fact tables, gates them with data-quality checks,
+and uses them to answer two player-experience questions across skill tiers:
 
-1. **How often are games one-sided ("stomps") from early on?**
-   Measured by the team gold difference at 15 minutes, and how often the team that's ahead goes on to win.
-2. **What do games that end in an early surrender have in common?**
-   Among teams that were behind by a similar amount, why did some surrender early while others played on?
+1. **How often is a game already decided at 15 minutes?**
+2. **When a team is behind, what goes with surrendering early?**
 
-Both questions are compared across three tier groups: **Iron–Emerald**, **Diamond–Master**
-and **Grandmaster–Challenger**.
+**Key findings** (6,000 NA ranked solo games, 2,000 per tier group):
 
-## Architecture (planned)
+- About **1 in 5 games** has a 5k+ gold lead at 15:00, at every skill level, and that lead wins
+  **~90%** of the time.
+- At the **same gold deficit**, Grandmaster–Challenger teams are **1.7× as likely** (odds) to
+  surrender early as Iron–Emerald teams.
+- Early surrenders follow the **trend** (deficit growing, kills and dragons lost), not one player
+  dying repeatedly.
 
+| | |
+|---|---|
+| **Data** | 6,000 matches + minute-by-minute timelines · 3 tier groups · patches 16.23–16.24 · 356k team-minute rows |
+| **Stack** | Python 3.11+, requests, SQLite (collector state), pandas, Parquet (pyarrow), numpy, matplotlib |
+| **Engineering** | Rate-limited resumable collector · pure-function transforms · 12 data-quality checks · 55 tests · GitHub Actions CI |
+
+## Pipeline
+
+```mermaid
+flowchart LR
+    subgraph collect["1 · Collect  (lolpipe-collect)"]
+        A["Riot API<br/>league-v4 · match-v5 · timeline"] --> B["Rate limiter<br/>per routing host, 429 backoff"]
+        B --> C[("SQLite state<br/>players · match IDs · status")]
+        B --> D["Raw JSON.gz<br/>data/raw/"]
+    end
+    subgraph transform["2 · Transform  (lolpipe-transform)"]
+        D --> E["Pure parsers<br/>match · teams · timeline"]
+        E --> F[("Parquet fact tables<br/>data/processed/")]
+    end
+    subgraph quality["3 · Quality gate  (lolpipe-quality)"]
+        F --> G{"12 checks<br/>pass?"}
+    end
+    subgraph analyze["4 · Analyze  (lolpipe-analyze)"]
+        G -- yes --> H["Stats + models<br/>Wilson CI · chi-square · logistic"]
+        H --> I["results/<br/>CSV · charts · summary.md"]
+    end
+    G -- no --> J["quality_report.json<br/>exit code 1"]
 ```
-Riot API (league-v4, match-v5 + timeline)
-        │  Python collector (rate-limited, resumable)
-        ▼
-Raw JSON  ──►  Parquet (object storage)
-        │  transform (PySpark / SQL)
-        ▼
-Postgres star schema  (fact_match, fact_participant, fact_team_minute, dim_*)
-        │  data-quality checks (completeness, accuracy, timeliness, duplicates)
-        ▼
-Analysis notebooks + charts
+
+| Stage | What it does | Key design choices |
+|---|---|---|
+| **Collect** | Samples players evenly per tier, gathers their ranked match IDs, downloads match + timeline | One sliding-window limiter per routing host; `Retry-After` on 429; SQLite checkpoint so any stop (key expiry, Ctrl+C, reboot) resumes; round-robin downloads keep tier groups balanced; atomic file writes |
+| **Transform** | Raw JSON → 4 Parquet tables | Parsing is pure functions (no I/O) so every rule is unit-tested; teams mapped from match data, never assumed from participant number; one row per team per minute, with the end-of-game frame flagged separately |
+| **Quality gate** | 12 checks: uniqueness, completeness, accuracy, validity, consistency | Rebuilds end-of-game totals from timeline events and compares them with Riot's own totals; JSON report; non-zero exit so a scheduled run stops before analysis |
+| **Analyze** | Two analyses with charts and generated summaries | Statistics without SciPy (Wilson intervals, chi-square, logistic regression by IRLS); only values from *before* a surrender are used as features |
+
+### Data model
+
+```mermaid
+erDiagram
+    fact_match ||--|{ fact_team : "2 teams"
+    fact_match ||--|{ fact_participant : "10 players"
+    fact_team ||--|{ fact_team_minute : "1 row per minute"
+    fact_match {
+        string match_id PK
+        string tier_group
+        string patch
+        int game_duration_s
+        int winning_team_id
+        bool ended_in_early_surrender
+        bool surrender_before_15
+    }
+    fact_team {
+        string match_id PK
+        int team_id PK
+        bool win
+        int kills
+        int towers_destroyed
+        int dragons
+    }
+    fact_participant {
+        string match_id PK
+        int participant_id PK
+        int team_id
+        string champion_name
+        int kills
+        int deaths
+    }
+    fact_team_minute {
+        string match_id PK
+        int team_id PK
+        int frame_index PK
+        int minute
+        int total_gold
+        int kills
+        int deaths
+        int max_player_deaths
+    }
 ```
 
-Orchestrated with Airflow, packaged with Docker, tested in GitHub Actions CI.
+All columns: [`docs/data_dictionary.md`](docs/data_dictionary.md).
+
+## What the data-quality checks caught
+
+Three problems that would have silently skewed the results, found by checking the data rather
+than assuming the API means what its field names say:
+
+1. **Riot's "early surrender" flag doesn't mark early surrenders.** In the pilot,
+   `gameEndedInEarlySurrender` was true only on remakes, never on real surrenders (which start
+   at 15:00). Early surrender is now defined by time (15:00–20:00), and surrenders before 15:00
+   (AFK teammate or end-game vote) are flagged separately.
+2. **The 15-minute snapshot could appear twice.** Riot sends one timeline frame per minute plus
+   one at the moment the game ends; a game ending at 15:20 produced two "minute 15" rows, exactly
+   where analysis 2 looks. Caught while designing the uniqueness check; the end-of-game frame is
+   now flagged with no minute.
+3. **Riot's team kill count leaves out deaths to monsters.** The accuracy check failed on 82 of
+   6,000 matches, all on kill counts. Tracing the extra kills showed champions killed by Baron, a
+   dragon or a jungle camp: Riot doesn't credit those to the enemy team, while tower and minion
+   executions do count. After the fix, 30 matches (0.5%) remain off by one kill (one by two),
+   deaths with mixed monster and champion damage; the check allows that small, documented
+   tolerance.
 
 ## Results
 
@@ -51,10 +141,7 @@ Full tables: [`results/analysis1/summary.md`](results/analysis1/summary.md).
   thresholds can be used for every group.
 - **Link to analysis 2:** one-sided games are about equally common across tiers, but early
   surrenders (15:00–20:00) are not: 6.4% in Iron–Emerald, 7.2% in Diamond–Master, 10.8% in
-  Grandmaster–Challenger. Next question: given the same deficit, are top players quicker to
-  surrender?
-
-Reproduce: `pip install -e ".[analysis]"` then `lolpipe-analyze stomps`.
+  Grandmaster–Challenger.
 
 ### Analysis 2: what goes with an early surrender?
 
@@ -79,81 +166,81 @@ Full tables: [`results/analysis2/summary.md`](results/analysis2/summary.md).
 - **Surrendering is mostly realistic, but not always.** Teams 5k+ behind that played on won only
   0–12% of the time. At 3–4k behind, though, teams that played on still won about 1 in 5 games,
   and 13% of GM–Challenger teams surrendered there anyway.
-- Caveats: associations, not causes; tier is the seed player's tier; two patches of NA data.
 
-Reproduce: `lolpipe-analyze surrender`.
+### Why it matters for players
 
-## Setup
+One-sided games are equally common at every skill level, but how players respond to them is
+not: top players leave sooner, and they react to momentum (kills and gold slipping away) more
+than to any single teammate. Games surrendered at a 3–4k deficit, which still win about 1 in 5
+when played out, are where a nudge (for example, showing comeback odds before a vote) could
+change the outcome.
+
+### Limitations
+
+- Associations, not causes.
+- A match's tier is the tier of the player it was found through; lobbies can mix tiers.
+- NA only, two patches (16.23–16.24), December 2026.
+- The surrender model sees only the team-level state at 14:00, not chat, pings or the vote itself.
+
+## Quick start
 
 ```bash
 git clone https://github.com/danielwoods0506/lol-match-pipeline.git
 cd lol-match-pipeline
-python3 -m venv .venv && source .venv/bin/activate
-pip install -e ".[dev]"
-cp .env.example .env        # then put your Riot API key in .env
-docker compose up -d        # local Postgres
-pytest
+python3 -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\Activate.ps1
+pip install -e ".[dev,analysis]"
+pytest                                                # 55 tests, no network or key needed
 ```
 
-Get a development key at <https://developer.riotgames.com>. Never commit `.env`.
-
-On Windows (PowerShell), activate the virtual environment with `.venv\Scripts\Activate.ps1`
-and copy the env file with `copy .env.example .env`.
-
-## Running the collector
-
-The collector runs on the home desktop. It samples players evenly per tier, collects their
-ranked solo match IDs, then downloads each match and its timeline to `data/raw/`.
-Progress is saved in `data/collector.sqlite`, so it can be stopped at any time
-(Ctrl+C, key expiry, restart) and the same command picks up where it left off.
+To collect your own data, get a development key at <https://developer.riotgames.com>, then
+`cp .env.example .env` (Windows: `copy .env.example .env`) and put the key in `.env`.
+Never commit `.env`.
 
 ```bash
-# Pilot: ~300 matches per tier group, only games since the given date
-lolpipe-collect run --target-per-group 300 --since 2026-12-01
-
-# Check progress (works from another terminal while it runs)
-lolpipe-collect status
-
-# Full run later: raise the target; already-downloaded matches are skipped
+# 1. Collect: matches per tier group since a date (resumable; re-run the same command after any stop)
 lolpipe-collect run --target-per-group 2000 --since 2026-12-01
+lolpipe-collect status                     # progress per tier group
+
+# 2. Transform raw JSON into Parquet tables in data/processed/
+lolpipe-transform
+
+# 3. Check data quality (exit code 1 on failure, report in data/processed/quality_report.json)
+lolpipe-quality
+
+# 4. Run the analyses (results/analysis1, results/analysis2)
+lolpipe-analyze stomps
+lolpipe-analyze surrender
 ```
 
-- Development keys expire every 24 hours. When that happens the collector stops with a
-  message; put the new key in `.env` and run the same command again.
-- Keep the computer from sleeping during long runs (Windows: Settings → Power; macOS:
-  prefix the command with `caffeinate -i`).
+Collector notes:
+
+- Development keys expire every 24 hours. The collector stops with a message; put the new key in
+  `.env` and run the same command again.
+- At development-key limits it downloads about 1,500 matches an hour. Keep the computer awake
+  during long runs (macOS: prefix the command with `caffeinate -i`).
+- Lower tiers play fewer ranked games; if a group falls short, raise `--players-per-group`
+  for that group (`--groups iron_emerald`).
 - Logs go to `data/collector.log`.
 
-## Building the tables
+## Repository layout
 
-```bash
-lolpipe-transform
+```
+src/lolpipe/
+  config.py            settings from .env, tier groups, label thresholds
+  ingest/              Riot client, rate limiter, SQLite state, raw storage, collector CLI
+  transform/           pure parsers (parse.py) and table build (build.py)
+  quality/             data-quality checks and CLI
+  analysis/            statistics, logistic regression, analyses, charts, CLI
+tests/                 unit and end-to-end tests against a fake API and synthetic matches
+docs/
+  design.md            decisions, definitions and how they changed
+  data_dictionary.md   every column, plus the quality checks
+results/               analysis outputs (aggregates only, no player IDs)
 ```
 
-Reads every downloaded match and writes `fact_match`, `fact_team`, `fact_participant` and
-`fact_team_minute` as Parquet files in `data/processed/`. Columns are described in
-[`docs/data_dictionary.md`](docs/data_dictionary.md).
+## Next steps
 
-## Checking data quality
-
-```bash
-lolpipe-quality
-```
-
-Runs 12 checks (duplicates, missing players or minutes, timeline totals vs Riot's own totals,
-invalid values, contradictory labels), prints PASS/FAIL for each and writes
-`data/processed/quality_report.json`. Exits with status 1 if any check fails.
-
-## Status
-
-- [x] Project skeleton, config, CI
-- [x] Collector: tier-stratified player sampling → match IDs → match + timeline download
-- [x] Pilot run (300 matches per group) and full run (2,000 / 2,000 / 1,521)
-- [x] Transform: raw JSON → Parquet fact tables (`fact_match`, `fact_team`, `fact_participant`, `fact_team_minute`)
-- [x] Data-quality checks (`lolpipe-quality`)
-- [ ] Load into Postgres star schema
-- [x] Analysis 1: stomp rate by tier group (`lolpipe-analyze stomps`)
-- [x] Analysis 2: early-surrender patterns (`lolpipe-analyze surrender`)
-- [ ] Airflow DAG, Terraform for cloud resources
-
-Design decisions are recorded in [`docs/design.md`](docs/design.md).
+- Load the fact tables into Postgres (`docker-compose.yml` is ready) and add an Airflow DAG for
+  collect → transform → quality → analyze.
+- Repeat on another region (KR or EUW) to see whether the tier differences hold.
+- Request a personal API key for unattended collection.
