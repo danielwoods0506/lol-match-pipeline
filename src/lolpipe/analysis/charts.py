@@ -92,3 +92,68 @@ def stomp_rate_chart(rates: pd.DataFrame, path: Path) -> Path:
     fig.savefig(path)
     plt.close(fig)
     return path
+
+
+def surrender_curve_chart(curve: pd.DataFrame, path: Path) -> Path:
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    fig, ax = plt.subplots(figsize=(8, 4.6), dpi=150)
+    bins = list(curve.deficit_bin.cat.categories)
+    x = range(len(bins))
+    for group in GROUP_ORDER:
+        g = curve[curve.tier_group == group].set_index("deficit_bin").reindex(bins)
+        color = COLORS[group]
+        ax.fill_between(x, g.ci_low * 100, g.ci_high * 100, color=color, alpha=0.10, lw=0)
+        ax.plot(x, g.rate * 100, color=color, lw=2, marker=MARKERS[group], ms=6,
+                markeredgecolor="white", markeredgewidth=1.5, label=GROUP_LABELS[group])
+    ax.set_xticks(list(x), bins)
+    ax.set_xlabel("Gold deficit at 14:00", color=TEXT_SECONDARY, fontsize=9.5)
+    ax.set_ylabel("Surrendered at 15:00–20:00 (%)", color=TEXT_SECONDARY, fontsize=9.5)
+    ax.set_ylim(0, 70)
+    ax.legend(frameon=False, fontsize=9, loc="upper left")
+    _style(ax, "Top players give up sooner at the same deficit",
+           "Early-surrender rate of the team behind at 14:00, by gold deficit, "
+           "with 95% intervals.")
+    fig.tight_layout()
+    fig.savefig(path)
+    plt.close(fig)
+    return path
+
+
+def odds_ratio_chart(model: pd.DataFrame, labels: dict[str, str], path: Path) -> Path:
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    terms = model[model.term != "intercept"].iloc[::-1].reset_index(drop=True)
+    fig, ax = plt.subplots(figsize=(8, 4.8), dpi=150)
+    ys = range(len(terms))
+    for y, r in zip(ys, terms.itertuples(), strict=True):
+        clear = r.or_low > 1 or r.or_high < 1
+        color = "#257de0" if clear else "#9c9c9c"
+        ax.plot([r.or_low, r.or_high], [y, y], color=color, lw=2, solid_capstyle="round")
+        ax.plot(r.odds_ratio, y, "o", color=color, ms=8, markeredgecolor="white",
+                markeredgewidth=1.5)
+        ax.text(r.or_high * 1.04, y, f"{r.odds_ratio:.2f}", va="center", fontsize=8.5,
+                color=TEXT)
+    ax.axvline(1, color="#6b6b6b", lw=1, ls=(0, (3, 3)))
+    ax.set_xscale("log")
+    ax.minorticks_off()
+    ticks = [0.5, 0.75, 1, 1.5, 2, 3]
+    ax.set_xticks(ticks, [f"{t:g}×" for t in ticks])
+    ax.set_xlim(0.5, 3)
+    ax.set_yticks(list(ys), [labels.get(t, t) for t in terms.term])
+    ax.set_xlabel("Odds ratio for surrendering early (log scale; 1× = no effect)",
+                  color=TEXT_SECONDARY, fontsize=9.5)
+    _style(ax, "What goes with an early surrender, all else equal",
+           "Team behind at 14:00. Blue: 95% interval excludes 1×. Not causal.")
+    ax.xaxis.grid(True, color=GRID, linewidth=0.8)
+    ax.yaxis.grid(False)
+    fig.tight_layout()
+    fig.savefig(path)
+    plt.close(fig)
+    return path

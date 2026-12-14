@@ -56,6 +56,33 @@ Full tables: [`results/analysis1/summary.md`](results/analysis1/summary.md).
 
 Reproduce: `pip install -e ".[analysis]"` then `lolpipe-analyze stomps`.
 
+### Analysis 2: what goes with an early surrender?
+
+Unit: the team behind in gold at 14:00 (one per game, 5,822 games). Outcome: that team
+surrendered between 15:00 and 20:00. Every feature is measured at 14:00, before the first vote.
+Full tables: [`results/analysis2/summary.md`](results/analysis2/summary.md).
+
+![Early-surrender rate by gold deficit](results/analysis2/surrender_curve.png)
+
+![Odds ratios for an early surrender](results/analysis2/odds_ratios.png)
+
+- **Grandmaster–Challenger players give up sooner at the same deficit.** Controlling for the gold
+  deficit, their odds of an early surrender are 1.7× those of Iron–Emerald (95% CI 1.3–2.2).
+  Diamond–Master is not clearly different (1.2×, CI 0.9–1.5). The gap is widest at 3–6k behind:
+  13–31% of GM–Challenger teams surrender there versus 5–19% in the other groups.
+- **The trend matters, not just the size of the deficit.** Each extra 1k of deficit gained
+  between 10:00 and 14:00 raises the odds by 1.3×, and each kill behind by 1.16×, on top of the
+  current gold deficit. Being behind on dragons also counts (1.12× per dragon).
+- **One player feeding is not what drives it.** Once the team's kill deficit is in the model, the
+  most deaths by a single player shows no association (0.93×, CI 0.85–1.02). Towers and void
+  grubs don't add anything either.
+- **Surrendering is mostly realistic, but not always.** Teams 5k+ behind that played on won only
+  0–12% of the time. At 3–4k behind, though, teams that played on still won about 1 in 5 games,
+  and 13% of GM–Challenger teams surrendered there anyway.
+- Caveats: associations, not causes; tier is the seed player's tier; two patches of NA data.
+
+Reproduce: `lolpipe-analyze surrender`.
+
 ## Setup
 
 ```bash
@@ -126,7 +153,7 @@ invalid values, contradictory labels), prints PASS/FAIL for each and writes
 - [x] Data-quality checks (`lolpipe-quality`)
 - [ ] Load into Postgres star schema
 - [x] Analysis 1: stomp rate by tier group (`lolpipe-analyze stomps`)
-- [ ] Analysis 2: early-surrender patterns
+- [x] Analysis 2: early-surrender patterns (`lolpipe-analyze surrender`)
 - [ ] Airflow DAG, Terraform for cloud resources
 
 Design decisions are recorded in [`docs/design.md`](docs/design.md).

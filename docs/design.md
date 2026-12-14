@@ -84,6 +84,18 @@ no player IDs) are committed under `results/analysis1/`.
   within a group. Grandmaster–Challenger is highest in both patches, but Iron–Emerald and
   Diamond–Master swap places, which supports reading the group differences as small.
 
+## Analysis 2 (done)
+
+`src/lolpipe/analysis/surrender.py`, run with `lolpipe-analyze surrender`; outputs under
+`results/analysis2/`.
+
+- Unit: the team behind in gold at 14:00, one per game (97% of early surrenders come from that
+  team). Games that ended before 15:00, remakes and pre-15:00 surrenders are excluded.
+- Features at 14:00 only: gold deficit, change in deficit since 10:00, kill / tower / dragon /
+  void-grub deficits, most deaths by one player, tier group.
+- Logistic regression fitted with numpy IRLS (`analysis/logit.py`), Wald 95% intervals reported
+  as odds ratios. Two models: gold + tier, and all features.
+
 ## Analysis rules
 
 - Surrender features use only values from **before** the surrender (minute-14 snapshot). No end-of-game stats (data leakage).
