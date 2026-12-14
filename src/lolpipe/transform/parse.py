@@ -8,7 +8,11 @@ from __future__ import annotations
 
 from typing import Any
 
-from lolpipe.config import EARLY_SURRENDER_MAX_SECONDS, REMAKE_MAX_SECONDS
+from lolpipe.config import (
+    EARLY_SURRENDER_MAX_SECONDS,
+    REMAKE_MAX_SECONDS,
+    SURRENDER_VOTE_OPENS_SECONDS,
+)
 
 TEAMS = (100, 200)
 PARTICIPANT_FIELDS = {
@@ -61,7 +65,9 @@ def parse_match(match: dict[str, Any], tier_group: str | None = None,
     riot_early_flag = any(p.get("gameEndedInEarlySurrender") for p in participants)
     is_remake = duration < REMAKE_MAX_SECONDS
     surrendered = (not is_remake) and any(p.get("gameEndedInSurrender") for p in participants)
-    early_surrender = surrendered and duration < EARLY_SURRENDER_MAX_SECONDS
+    surrender_before_15 = surrendered and duration < SURRENDER_VOTE_OPENS_SECONDS
+    early_surrender = (surrendered and not surrender_before_15
+                       and duration < EARLY_SURRENDER_MAX_SECONDS)
     # the team that surrenders loses
     surrendering_team = other(winner) if surrendered and winner is not None else None
 
@@ -78,6 +84,7 @@ def parse_match(match: dict[str, Any], tier_group: str | None = None,
         "is_remake": is_remake,
         "ended_in_surrender": surrendered,
         "ended_in_early_surrender": early_surrender,
+        "surrender_before_15": surrender_before_15,
         "surrendering_team_id": surrendering_team,
         "riot_early_surrender_flag": riot_early_flag,
     }
@@ -91,8 +98,42 @@ def parse_match(match: dict[str, Any], tier_group: str | None = None,
     return match_row, participant_rows
 
 
+TEAM_OBJECTIVES = {
+    "champion": "kills",
+    "tower": "towers_destroyed",
+    "inhibitor": "inhibitors_destroyed",
+    "dragon": "dragons",
+    "riftHerald": "heralds",
+    "horde": "grubs",
+    "baron": "barons",
+}
+
+
+def parse_teams(match: dict[str, Any]) -> list[dict]:
+    """Return fact_team rows: Riot's own end-of-game totals per team.
+
+    Column names match fact_team_minute counters, so the last timeline frame can be
+    checked against them.
+    """
+    match_id = match["metadata"]["matchId"]
+    rows = []
+    for team in match["info"].get("teams", []):
+        objectives = team.get("objectives", {})
+        row = {"match_id": match_id, "team_id": team["teamId"], "win": bool(team.get("win"))}
+        for riot_name, column in TEAM_OBJECTIVES.items():
+            row[column] = objectives.get(riot_name, {}).get("kills")
+        row["first_blood"] = objectives.get("champion", {}).get("first")
+        row["first_tower"] = objectives.get("tower", {}).get("first")
+        rows.append(row)
+    return rows
+
+
 def parse_timeline(timeline: dict[str, Any], team_of: dict[int, int]) -> list[dict]:
-    """Return fact_team_minute rows: one per team per timeline frame (≈ per minute).
+    """Return fact_team_minute rows: one per team per timeline frame.
+
+    Frames come once a minute, plus one last frame at the moment the game ended (e.g. 15:20).
+    Regular frames get `minute` = 0, 1, 2, ...; the last frame gets `is_final_frame` = True and
+    `minute` = None, so "the state at minute 15" is never duplicated by the end-of-game frame.
 
     `team_of` maps participantId -> teamId (from the match data, not assumed 1-5 / 6-10).
     Counters are cumulative up to and including the frame's timestamp.
@@ -109,8 +150,9 @@ def parse_timeline(timeline: dict[str, Any], team_of: dict[int, int]) -> list[di
     player_deaths = dict.fromkeys(team_of, 0)
     rows: list[dict] = []
     i = 0
-    for frame in frames:
+    for index, frame in enumerate(frames):
         ts = frame["timestamp"]
+        is_final = index == len(frames) - 1 and index > 0
         while i < len(events) and events[i]["timestamp"] <= ts:
             event = events[i]
             team, column = _team_credit(event, team_of)
@@ -119,7 +161,7 @@ def parse_timeline(timeline: dict[str, Any], team_of: dict[int, int]) -> list[di
                 player_deaths[event["victimId"]] += 1
             i += 1
 
-        minute = round(ts / 60000)
+        minute = None if is_final else round(ts / 60000)
         per_team = {t: {"total_gold": 0, "total_xp": 0, "cs": 0} for t in TEAMS}
         for pid_str, pf in frame["participantFrames"].items():
             team = team_of.get(int(pid_str))
@@ -134,7 +176,9 @@ def parse_timeline(timeline: dict[str, Any], team_of: dict[int, int]) -> list[di
             rows.append({
                 "match_id": match_id,
                 "team_id": team,
+                "frame_index": index,
                 "minute": minute,
+                "is_final_frame": is_final,
                 "timestamp_ms": ts,
                 **per_team[team],
                 **totals[team],

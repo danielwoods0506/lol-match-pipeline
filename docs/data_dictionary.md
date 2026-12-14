@@ -1,7 +1,8 @@
 # Data dictionary
 
 Tables produced by `lolpipe-transform` in `data/processed/` (Parquet).
-Built from `data/raw/` for every match the collector marked `done`.
+Built from `data/raw/` for every match the collector marked `done`, and checked by
+`lolpipe-quality` (see [Data quality](#data-quality)).
 
 ## fact_match — one row per match
 
@@ -18,9 +19,23 @@ Built from `data/raw/` for every match the collector marked `done`.
 | `winning_team_id` | int | 100 (blue) or 200 (red). |
 | `is_remake` | bool | `game_duration_s < 300`. Exclude from analyses. |
 | `ended_in_surrender` | bool | The game ended by surrender (remakes excluded). |
-| `ended_in_early_surrender` | bool | Surrender that ended the game before 20:00. |
+| `ended_in_early_surrender` | bool | Surrender that ended the game between 15:00 and 20:00, when the normal surrender vote is open. **The label for analysis 2.** |
+| `surrender_before_15` | bool | Surrender before 15:00. Only possible with an AFK teammate or the end-game vote, so these are "someone left / ruined game" cases, not one-sided games. Kept out of `ended_in_early_surrender`. |
 | `surrendering_team_id` | int / null | The team that surrendered (the losing team). Null if no surrender. |
 | `riot_early_surrender_flag` | bool | Riot's raw `gameEndedInEarlySurrender`. In current data it only marks remakes, so don't use it for analysis. |
+
+## fact_team — one row per team per match
+
+Primary key: (`match_id`, `team_id`). Riot's own end-of-game totals (`info.teams[].objectives`).
+Column names match `fact_team_minute`, so the last timeline frame can be checked against them.
+
+| Column | Meaning |
+|---|---|
+| `win` | Whether the team won. |
+| `kills` | Champion kills, including executions. |
+| `towers_destroyed`, `inhibitors_destroyed` | Enemy structures destroyed. |
+| `dragons`, `heralds`, `grubs`, `barons` | Epic monsters taken. |
+| `first_blood`, `first_tower` | Whether the team got the first kill / first tower. |
 
 ## fact_participant — one row per player per match
 
@@ -38,12 +53,15 @@ Primary key: (`match_id`, `participant_id`). Foreign key `match_id` → `fact_ma
 
 ## fact_team_minute — one row per team per timeline frame
 
-Primary key: (`match_id`, `team_id`, `minute`). Frames are about one minute apart; the last
-frame is the end of the game. Every counter is **cumulative up to the frame's timestamp**.
+Primary key: (`match_id`, `team_id`, `frame_index`). Riot sends one frame per minute plus one
+extra frame at the moment the game ended (e.g. 15:20). Every counter is **cumulative up to the
+frame's timestamp**.
 
 | Column | Meaning |
 |---|---|
-| `minute` | Frame time rounded to the nearest minute. |
+| `frame_index` | 0, 1, 2, … in order. |
+| `minute` | 0, 1, 2, … for regular frames; **null on the final frame**, so "the state at minute 15" is always a single row per team. Unique per (`match_id`, `team_id`) among regular frames. |
+| `is_final_frame` | True for the end-of-game frame. Use it for end-of-game state. |
 | `timestamp_ms` | Exact frame time since game start. |
 | `total_gold`, `total_xp`, `cs` | Sum over the team's 5 players (`cs` = lane + jungle minions). |
 | `kills` | Enemy champions killed. Includes executions (killed by a tower or minion), so it matches Riot's team champion-kill count, which can be 1–2 higher than the sum of player kills. |
@@ -52,8 +70,24 @@ frame is the end of the game. Every counter is **cumulative up to the frame's ti
 | `towers_destroyed`, `inhibitors_destroyed`, `plates_destroyed` | Enemy structures destroyed. |
 | `dragons`, `heralds`, `grubs`, `barons` | Epic monsters taken. |
 
-### Validation on real data
+## Data quality
 
-On a 24-match sample from the pilot run, the final-frame values of `kills`, `towers_destroyed`,
-`inhibitors_destroyed`, `dragons`, `heralds`, `grubs` and `barons` matched Riot's end-of-game
-team objectives exactly for every team, and all cumulative counters never decreased.
+`lolpipe-quality` runs these checks and writes `data/processed/quality_report.json`
+(exit code 1 if any check fails):
+
+| Category | Check | What it guards against |
+|---|---|---|
+| uniqueness | `unique_match_id` | the same match counted twice |
+| uniqueness | `unique_team_minute` | duplicate frames, or two rows for the same minute |
+| completeness | `tables_cover_same_matches` | a match missing from one table, or orphan rows |
+| completeness | `ten_players_two_teams` | missing or duplicated players or teams |
+| completeness | `timeline_no_gaps` | missing minutes in a timeline |
+| completeness | `timeline_reaches_game_end` | a timeline that stops before the game ended |
+| accuracy | `final_frame_matches_riot` | counters rebuilt from events disagreeing with Riot's totals |
+| accuracy | `counters_never_decrease` | ordering or parsing bugs in cumulative counters |
+| validity | `valid_match_fields` | wrong queue, missing patch/start time, invalid winner |
+| consistency | `wins_agree` | winner disagreeing between match, team and players |
+| consistency | `surrender_labels_consistent` | contradictory surrender labels |
+
+The report also summarises match counts by tier group and patch, remakes, and the date range
+of the games.

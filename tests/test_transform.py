@@ -4,10 +4,17 @@ import pandas as pd
 
 from lolpipe.ingest.storage import RawStore
 from lolpipe.transform.build import build_tables, write_tables
-from lolpipe.transform.parse import parse_match, parse_timeline, patch_of
+from lolpipe.transform.parse import parse_match, parse_teams, parse_timeline, patch_of
 
 # participant 1-5 on team 200 on purpose: the code must not assume 1-5 = team 100
 TEAM_OF = {**{pid: 200 for pid in range(1, 6)}, **{pid: 100 for pid in range(6, 11)}}
+
+
+def objectives(kills=0, first_blood=False, towers=0, dragons=0, grubs=0):
+    return {"champion": {"kills": kills, "first": first_blood},
+            "tower": {"kills": towers, "first": towers > 0}, "inhibitor": {"kills": 0},
+            "dragon": {"kills": dragons}, "riftHerald": {"kills": 0},
+            "horde": {"kills": grubs}, "baron": {"kills": 0}}
 
 
 def make_match(match_id="NA1_1", duration=1800, winner=100, surrender=False,
@@ -24,7 +31,12 @@ def make_match(match_id="NA1_1", duration=1800, winner=100, surrender=False,
         "info": {
             "gameDuration": duration, "gameVersion": "16.24.846.9498", "queueId": 420,
             "gameStartTimestamp": 1_797_000_000_000, "participants": participants,
-            "teams": [{"teamId": 100, "win": winner == 100}, {"teamId": 200, "win": winner == 200}],
+            "teams": [
+                {"teamId": 100, "win": winner == 100,
+                 "objectives": objectives(kills=2, first_blood=True, towers=1, grubs=1)},
+                {"teamId": 200, "win": winner == 200,
+                 "objectives": objectives(kills=1, dragons=1)},
+            ],
         },
     }
 
@@ -41,7 +53,14 @@ def frame(minute, events=(), gold=1000):
     }
 
 
-def make_timeline(match_id="NA1_1"):
+def final_frame(minutes, gold):
+    """The extra frame at the moment the game ended (not on a minute mark)."""
+    f = frame(0, gold=gold)
+    f["timestamp"] = int(minutes * 60000)
+    return f
+
+
+def make_timeline(match_id="NA1_1", end_minutes=2.5):
     events_min1 = [
         # team 100 (participant 6) kills participant 1 (team 200)
         {"type": "CHAMPION_KILL", "timestamp": 30_000, "killerId": 6, "victimId": 1},
@@ -62,7 +81,8 @@ def make_timeline(match_id="NA1_1"):
     return {
         "metadata": {"matchId": match_id},
         "info": {"frameInterval": 60000,
-                 "frames": [frame(0), frame(1, events_min1), frame(2, events_min2, gold=3000)]},
+                 "frames": [frame(0), frame(1, events_min1), frame(2, events_min2, gold=3000),
+                            final_frame(end_minutes, gold=3500)]},
     }
 
 
@@ -107,7 +127,7 @@ def test_remake_is_not_a_surrender_even_with_riot_flag():
 
 def test_timeline_counters_are_cumulative_and_credited_correctly():
     rows = parse_timeline(make_timeline(), TEAM_OF)
-    assert len(rows) == 6  # 3 frames x 2 teams
+    assert len(rows) == 8  # 3 regular frames + 1 final frame, x 2 teams
 
     m1 = team_rows(rows, 1)
     assert m1[100]["kills"] == 2  # includes the execution
@@ -141,10 +161,38 @@ def test_build_and_write_tables(tmp_path):
     tables = build_tables(raw, rows)
     assert len(tables["fact_match"]) == 2
     assert len(tables["fact_participant"]) == 20
-    assert len(tables["fact_team_minute"]) == 12
+    assert len(tables["fact_team_minute"]) == 16
+    assert len(tables["fact_team"]) == 4
 
     out = tmp_path / "processed"
     write_tables(tables, out)
     reread = pd.read_parquet(out / "fact_team_minute.parquet")
     assert set(reread.columns) >= {"match_id", "team_id", "minute", "total_gold", "kills"}
     assert not list(out.glob("*.tmp"))
+
+
+def test_final_frame_is_flagged_and_has_no_minute():
+    rows = parse_timeline(make_timeline(), TEAM_OF)
+    final = [r for r in rows if r["is_final_frame"]]
+    assert len(final) == 2 and all(r["minute"] is None for r in final)
+    regular = [r for r in rows if not r["is_final_frame"] and r["team_id"] == 100]
+    assert [r["minute"] for r in regular] == [0, 1, 2]
+    assert {r["frame_index"] for r in final} == {3}
+
+
+def test_surrender_before_15_is_separated_from_early():
+    row, _ = parse_match(make_match(duration=8 * 60, winner=100, surrender=True))
+    assert row["ended_in_surrender"] and row["surrender_before_15"]
+    assert not row["ended_in_early_surrender"]
+    row, _ = parse_match(make_match(duration=15 * 60 + 10, winner=100, surrender=True))
+    assert row["ended_in_early_surrender"] and not row["surrender_before_15"]
+
+
+def test_parse_teams_uses_riot_objectives():
+    teams = {r["team_id"]: r for r in parse_teams(make_match())}
+    assert teams[100]["kills"] == 2 and teams[100]["first_blood"] is True
+    assert teams[100]["grubs"] == 1 and teams[200]["dragons"] == 1
+    assert teams[200]["barons"] == 0
+    match = make_match()
+    del match["info"]["teams"][1]["objectives"]["baron"]
+    assert {r["team_id"]: r for r in parse_teams(match)}[200]["barons"] is None

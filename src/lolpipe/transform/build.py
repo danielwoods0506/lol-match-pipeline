@@ -18,11 +18,11 @@ import pandas as pd
 
 from lolpipe.config import load_settings
 from lolpipe.ingest.storage import RawStore
-from lolpipe.transform.parse import parse_match, parse_timeline
+from lolpipe.transform.parse import parse_match, parse_teams, parse_timeline
 
 log = logging.getLogger("lolpipe")
 
-TABLES = ("fact_match", "fact_participant", "fact_team_minute")
+TABLES = ("fact_match", "fact_team", "fact_participant", "fact_team_minute")
 
 
 def downloaded_matches(state_db: Path) -> list[sqlite3.Row]:
@@ -38,27 +38,32 @@ def downloaded_matches(state_db: Path) -> list[sqlite3.Row]:
 
 
 def build_tables(raw: RawStore, matches: list) -> dict[str, pd.DataFrame]:
-    match_rows, participant_rows, minute_rows = [], [], []
+    match_rows, team_rows, participant_rows, minute_rows = [], [], [], []
     skipped = 0
     for n, m in enumerate(matches, 1):
         match_id = m["match_id"]
         if not (raw.exists("matches", match_id) and raw.exists("timelines", match_id)):
             skipped += 1
             continue
-        match_row, participants = parse_match(raw.load("matches", match_id),
-                                              m["tier_group"], m["seed_tier"])
+        match = raw.load("matches", match_id)
+        match_row, participants = parse_match(match, m["tier_group"], m["seed_tier"])
         team_of = {p["participant_id"]: p["team_id"] for p in participants}
         match_rows.append(match_row)
+        team_rows.extend(parse_teams(match))
         participant_rows.extend(participants)
         minute_rows.extend(parse_timeline(raw.load("timelines", match_id), team_of))
         if n % 500 == 0:
             log.info("parsed %d / %d matches", n, len(matches))
     if skipped:
         log.warning("skipped %d matches with missing raw files", skipped)
+    team_minute = pd.DataFrame(minute_rows)
+    if not team_minute.empty:
+        team_minute["minute"] = team_minute["minute"].astype("Int64")  # null on final frame
     return {
         "fact_match": pd.DataFrame(match_rows),
+        "fact_team": pd.DataFrame(team_rows),
         "fact_participant": pd.DataFrame(participant_rows),
-        "fact_team_minute": pd.DataFrame(minute_rows),
+        "fact_team_minute": team_minute,
     }
 
 

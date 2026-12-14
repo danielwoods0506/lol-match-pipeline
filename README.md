@@ -75,18 +75,28 @@ lolpipe-collect run --target-per-group 2000 --since 2026-12-01
 lolpipe-transform
 ```
 
-Reads every downloaded match and writes `fact_match`, `fact_participant` and
+Reads every downloaded match and writes `fact_match`, `fact_team`, `fact_participant` and
 `fact_team_minute` as Parquet files in `data/processed/`. Columns are described in
 [`docs/data_dictionary.md`](docs/data_dictionary.md).
+
+## Checking data quality
+
+```bash
+lolpipe-quality
+```
+
+Runs 11 checks (duplicates, missing players or minutes, timeline totals vs Riot's own totals,
+invalid values, contradictory labels), prints PASS/FAIL for each and writes
+`data/processed/quality_report.json`. Exits with status 1 if any check fails.
 
 ## Status
 
 - [x] Project skeleton, config, CI
 - [x] Collector: tier-stratified player sampling → match IDs → match + timeline download
-- [ ] Pilot run (300 matches per group)
-- [x] Transform: raw JSON → Parquet fact tables (`fact_match`, `fact_participant`, `fact_team_minute`)
+- [x] Pilot run (300 matches per group) and full run (2,000 / 2,000 / 1,521)
+- [x] Transform: raw JSON → Parquet fact tables (`fact_match`, `fact_team`, `fact_participant`, `fact_team_minute`)
+- [x] Data-quality checks (`lolpipe-quality`)
 - [ ] Load into Postgres star schema
-- [ ] Data-quality checks
 - [ ] Analysis 1: stomp rate by tier group
 - [ ] Analysis 2: early-surrender patterns
 - [ ] Airflow DAG, Terraform for cloud resources

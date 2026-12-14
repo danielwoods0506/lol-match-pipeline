@@ -28,30 +28,47 @@ Decisions made so far. Update this file when a decision changes.
   for that group (`--players-per-group 80 --groups iron_emerald`).
 - **Target:** ~2,000 matches per group. Increase a group only if it has too few early-surrender games
   (aim for roughly 10–20 surrender cases per model feature).
+- **Full run (2026-12-13):** 2,000 / 2,000 / 1,521 matches (diamond_master / gm_challenger /
+  iron_emerald) in about 3.5 hours. `iron_emerald` gave ~3.5 match IDs per player, so it needs
+  a top-up with more players (`--players-per-group 650 --groups iron_emerald`).
 
 ## Definitions
 
 - **Remake:** game duration under 300 s. Excluded from both analyses, since remakes can carry the early-surrender flag.
 - **Gold difference at 15:** team 100 total gold minus team 200 total gold, from the minute-15 timeline frame.
 - **Stomp:** |gold difference at 15| ≥ threshold, reported at 3k / 5k / 8k rather than a single cut-off.
-- **Early surrender:** a surrender (`gameEndedInSurrender`) that ended the game **before 20:00**,
-  remakes excluded. Changed 2026-12-13 after the pilot: across the first ~250 non-remake
-  games, Riot's `gameEndedInEarlySurrender` flag was set only on remakes, while real surrenders
-  already happen from 15:00 (the most common surrender minute was 15). Early-surrender rate in
-  the pilot so far: about 6% (diamond_master), 9% (iron_emerald), 12% (gm_challenger).
+- **Early surrender:** a surrender (`gameEndedInSurrender`) that ended the game **between 15:00
+  and 20:00**, remakes excluded. Riot's `gameEndedInEarlySurrender` flag is set only on remakes
+  in current data, so the label is defined by time.
+- **Surrender before 15:00** (`surrender_before_15`): flagged separately and excluded from early
+  surrenders. A normal surrender vote opens at 15:00, so these need an AFK teammate or the
+  end-game vote: "someone left / ruined game", not "one-sided game". 44 such games in the full run.
+- **Full-run rates (15:00–20:00):** 6.4% iron_emerald (94 games), 7.2% diamond_master (142),
+  10.8% gm_challenger (214). Surrenders cluster at minute 15 and again at 18–19, which fits a
+  failed 15:00 vote followed by a re-vote after the cooldown.
 
 ## Data model
 
 Built by `lolpipe-transform` (`src/lolpipe/transform/`); columns in [`data_dictionary.md`](data_dictionary.md).
 
 - `fact_match` — one row per match (duration, patch, tier group, surrender flags, winner)
+- `fact_team` — one row per team per match: Riot's end-of-game objective totals
 - `fact_participant` — one row per player per match
-- `fact_team_minute` — one row per team per minute: gold, XP, CS, kills, deaths, structures,
-  epic monsters, max deaths by one player (all cumulative)
+- `fact_team_minute` — one row per team per timeline frame: gold, XP, CS, kills, deaths,
+  structures, epic monsters, max deaths by one player (all cumulative). The extra end-of-game
+  frame is flagged `is_final_frame` with a null `minute`, so each minute appears once.
 - Later: `dim_champion`, `dim_patch`, and loading into Postgres
 
 Participants are mapped to teams with `teamId` from match-v5, not by participant number.
 Kills are credited by the victim's team, so executions count.
+
+## Data quality
+
+`lolpipe-quality` (`src/lolpipe/quality/checks.py`) runs 11 checks over uniqueness,
+completeness, accuracy, validity and consistency, writes `quality_report.json`, and exits 1 on
+any failure so a scheduled run can stop before analysis. The key accuracy check rebuilds each
+team's end-of-game totals from timeline events and compares them with Riot's own totals
+(`fact_team`). List of checks: [`data_dictionary.md`](data_dictionary.md#data-quality).
 
 ## Analysis rules
 

@@ -11,7 +11,10 @@ from dotenv import load_dotenv
 RANKED_SOLO_QUEUE_ID = 420
 REMAKE_MAX_SECONDS = 300
 # Riot's gameEndedInEarlySurrender flag only marks remakes in current data, so an "early
-# surrender" is defined by time: a surrender that ended the game before 20:00.
+# surrender" is defined by time: a normal surrender vote opens at 15:00, so an early surrender
+# ends the game between 15:00 and 20:00. Surrenders before 15:00 need special conditions
+# (an AFK teammate, or the end-game vote) and are flagged separately.
+SURRENDER_VOTE_OPENS_SECONDS = 15 * 60
 EARLY_SURRENDER_MAX_SECONDS = 20 * 60
 
 TIER_GROUPS: dict[str, tuple[str, ...]] = {
