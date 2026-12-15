@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from lolpipe.config import RANKED_SOLO_QUEUE_ID, load_settings
+from lolpipe.config import RANKED_SOLO_QUEUE_ID, add_server_argument, load_settings
 from lolpipe.transform.parse import TEAM_OBJECTIVES
 
 Tables = dict[str, pd.DataFrame]
@@ -231,8 +231,10 @@ def main(argv: list[str] | None = None) -> int:
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--dir", type=Path, default=None,
                         help="processed tables folder (default: DATA_DIR/processed)")
+    add_server_argument(parser)
     args = parser.parse_args(argv)
-    folder = args.dir or load_settings(require_api_key=False).data_dir / "processed"
+    folder = args.dir or load_settings(require_api_key=False,
+                                       server=args.server).data_dir / "processed"
     try:
         tables = load_tables(folder)
     except FileNotFoundError as exc:

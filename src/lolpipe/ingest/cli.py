@@ -14,7 +14,7 @@ import math
 import sys
 from datetime import UTC, datetime
 
-from lolpipe.config import TIER_GROUPS, load_settings
+from lolpipe.config import TIER_GROUPS, add_server_argument, load_settings
 from lolpipe.ingest.collector import discover_matches, download_matches, sample_players
 from lolpipe.ingest.riot_client import RiotAuthError, RiotClient
 from lolpipe.ingest.state import StateStore
@@ -42,6 +42,7 @@ def build_parser() -> argparse.ArgumentParser:
                              "already downloaded (for scheduled runs)")
     common.add_argument("--groups", nargs="+", choices=list(TIER_GROUPS),
                         default=list(TIER_GROUPS), help="tier groups to work on")
+    add_server_argument(common)
 
     for name, help_text in [
         ("run", "sample + discover + download"),
@@ -57,7 +58,8 @@ def build_parser() -> argparse.ArgumentParser:
                        help="only matches that started on/after this date (UTC)")
         p.add_argument("--seed", type=int, default=42)
 
-    sub.add_parser("status", help="show progress per tier group")
+    status = sub.add_parser("status", help="show progress per tier group")
+    add_server_argument(status)
     return parser
 
 
@@ -86,7 +88,7 @@ def print_status(state: StateStore) -> None:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
-        settings = load_settings(require_api_key=args.command != "status")
+        settings = load_settings(require_api_key=args.command != "status", server=args.server)
     except RuntimeError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2

@@ -39,3 +39,8 @@ def test_compose_mounts_the_dag_folder_and_data():
     assert "./airflow/dags:/opt/airflow/dags" in compose
     assert "./data:/opt/lolpipe/data" in compose
     assert "127.0.0.1:8080:8080" in compose  # UI not exposed beyond this computer
+
+
+def test_every_step_targets_the_chosen_server():
+    for step in STEPS:
+        assert "--server {{ params.server }}" in step.command, step.task_id

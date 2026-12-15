@@ -71,8 +71,10 @@ def parse_match(match: dict[str, Any], tier_group: str | None = None,
     # the team that surrenders loses
     surrendering_team = other(winner) if surrendered and winner is not None else None
 
+    platform = (info.get("platformId") or match_id.split("_")[0]).lower()
     match_row = {
         "match_id": match_id,
+        "platform": platform,
         "tier_group": tier_group,
         "seed_tier": seed_tier,
         "queue_id": info.get("queueId"),

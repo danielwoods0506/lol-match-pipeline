@@ -113,6 +113,17 @@ no player IDs) are committed under `results/analysis1/`.
 - Verified on 2026-12-14 with Airflow 3.4.1: the DAG imports cleanly and every task except
   `collect` ran through `airflow tasks test` on the real data and a local Postgres 16.
 
+## Multiple servers
+
+- `SERVERS` in `config.py` maps `na` / `kr` / `euw` to Riot routing (`na1`/`americas`,
+  `kr`/`asia`, `euw1`/`europe`). Every command takes `--server`.
+- NA keeps the original layout (`data/`, `results/`) so existing data needs no migration; other
+  servers use `data/<server>/` and `results/<server>/`.
+- `fact_match.platform` comes from `info.platformId` (fallback: match-ID prefix).
+- `lolpipe-analyze regions` runs analyses 1 and 2 per server with the same definitions and puts
+  them side by side (`results/regions/`). Same sampling plan per server: 2,000 matches per tier
+  group since 2026-12-01.
+
 ## Analysis rules
 
 - Surrender features use only values from **before** the surrender (minute-14 snapshot). No end-of-game stats (data leakage).

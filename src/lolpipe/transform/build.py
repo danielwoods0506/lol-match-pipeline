@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from lolpipe.config import load_settings
+from lolpipe.config import add_server_argument, load_settings
 from lolpipe.ingest.storage import RawStore
 from lolpipe.transform.parse import parse_match, parse_teams, parse_timeline
 
@@ -82,10 +82,11 @@ def main(argv: list[str] | None = None) -> int:
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--out", type=Path, default=None,
                         help="output folder (default: DATA_DIR/processed)")
+    add_server_argument(parser)
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
-    settings = load_settings(require_api_key=False)
+    settings = load_settings(require_api_key=False, server=args.server)
     state_db = settings.data_dir / "collector.sqlite"
     if not state_db.exists():
         print(f"error: {state_db} not found; run lolpipe-collect first", file=sys.stderr)
