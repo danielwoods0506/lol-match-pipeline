@@ -1,15 +1,41 @@
+# Local stack: Postgres warehouse + Airflow (single container, `airflow standalone`).
+#   docker compose up -d --build    then open http://localhost:8080
+# Reads POSTGRES_* and RIOT_* from .env.
 services:
-  postgres:
+  warehouse:
     image: postgres:16
     env_file: .env
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
       retries: 10
+
+  airflow:
+    build:
+      context: .
+      dockerfile: docker/airflow.Dockerfile
+    command: standalone
+    env_file: .env
+    environment:
+      DATA_DIR: /opt/lolpipe/data
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@warehouse:5432/${POSTGRES_DB}
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW__CORE__DAGS_FOLDER: /opt/airflow/dags
+      # Local, single-user setup: no login screen. The UI is only reachable from this computer.
+      AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_ALL_ADMINS: "true"
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ./airflow/dags:/opt/airflow/dags
+      - ./data:/opt/lolpipe/data
+      - ./results:/opt/lolpipe/results
+    depends_on:
+      warehouse:
+        condition: service_healthy
 
 volumes:
   pgdata:

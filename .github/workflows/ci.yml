@@ -8,6 +8,22 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: lol
+          POSTGRES_PASSWORD: lol
+          POSTGRES_DB: loltest
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U lol -d loltest"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      LOLPIPE_TEST_DATABASE_URL: postgresql://lol:lol@localhost:5432/loltest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -15,4 +31,4 @@ jobs:
           python-version: "3.12"
       - run: pip install -e ".[dev]"
       - run: ruff check .
-      - run: pytest
+      - run: pytest -rs

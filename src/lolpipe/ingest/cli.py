@@ -34,8 +34,12 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
 
     common = argparse.ArgumentParser(add_help=False)
-    common.add_argument("--target-per-group", type=int, default=300,
-                        help="matches to collect per tier group (default 300 = pilot)")
+    target = common.add_mutually_exclusive_group()
+    target.add_argument("--target-per-group", type=int, default=300,
+                        help="total matches to have per tier group (default 300 = pilot)")
+    target.add_argument("--add-per-group", type=int, default=None,
+                        help="collect this many NEW matches per tier group on top of what is "
+                             "already downloaded (for scheduled runs)")
     common.add_argument("--groups", nargs="+", choices=list(TIER_GROUPS),
                         default=list(TIER_GROUPS), help="tier groups to work on")
 
@@ -94,17 +98,22 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
         groups = tuple(args.groups)
-        players = args.players_per_group or max(24, math.ceil(args.target_per_group / 8))
+        if args.add_per_group is not None:
+            target = {g: state.match_count(g, ("done",)) + args.add_per_group for g in groups}
+            log.info("targets this run: %s", target)
+        else:
+            target = {g: args.target_per_group for g in groups}
+        players = args.players_per_group or max(24, math.ceil(max(target.values()) / 8))
         client = RiotClient(settings.riot_api_key, settings.platform, settings.region)
         raw = RawStore(settings.data_dir)
 
         if args.command in ("run", "sample"):
             sample_players(client, state, players, seed=args.seed, groups=groups)
         if args.command in ("run", "discover"):
-            discover_matches(client, state, args.target_per_group, args.matches_per_player,
+            discover_matches(client, state, target, args.matches_per_player,
                              start_time=args.since, groups=groups)
         if args.command in ("run", "download"):
-            download_matches(client, state, raw, args.target_per_group, groups=groups)
+            download_matches(client, state, raw, target, groups=groups)
         print_status(state)
         return 0
     except RiotAuthError as exc:
