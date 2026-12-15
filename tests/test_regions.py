@@ -91,5 +91,7 @@ def test_run_regions(monkeypatch, tmp_path):
     assert set(results["tier_odds_ratios"].term) == {"gold_deficit_k", "tier_diamond_master",
                                                      "tier_gm_challenger"}
     assert "| NA | KR |" in (out / "summary.md").read_text()
+    pooled = results["server_odds_ratios"]
+    assert "server_kr" in set(pooled.term) and set(pooled.reference_server) == {"na"}
     with pytest.raises(FileNotFoundError):
         run_regions(["na", "euw"], out, charts=False)

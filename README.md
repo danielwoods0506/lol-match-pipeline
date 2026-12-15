@@ -7,18 +7,20 @@ and uses them to answer two player-experience questions across skill tiers:
 1. **How often is a game already decided at 15 minutes?**
 2. **When a team is behind, what goes with surrendering early?**
 
-**Key findings** (6,000 NA ranked solo games, 2,000 per tier group):
+**Key findings** (12,000 ranked solo games: 6,000 NA + 6,000 KR, 2,000 per tier group each):
 
 - About **1 in 5 games** has a 5k+ gold lead at 15:00, at every skill level, and that lead wins
-  **~90%** of the time.
-- At the **same gold deficit**, Grandmaster–Challenger teams are **1.7× as likely** (odds) to
-  surrender early as Iron–Emerald teams.
-- Early surrenders follow the **trend** (deficit growing, kills and dragons lost), not one player
-  dying repeatedly.
+  **~94%** of the time, on both servers.
+- At the **same gold deficit**, Grandmaster–Challenger teams are **1.7× (NA) to 2.6× (KR) as
+  likely** (odds) to surrender early as Iron–Emerald teams.
+- **KR teams surrender early about twice as often as NA teams** at the same deficit and tier
+  (odds ratio 2.0×), although leads are just as decisive on both servers.
+- Early surrenders follow the **trend** (deficit growing, kills lost), not one player dying
+  repeatedly.
 
 | | |
 |---|---|
-| **Data** | 6,000 matches + minute-by-minute timelines · 3 tier groups · patches 26.23–26.24 · 356k team-minute rows |
+| **Data** | 12,000 matches (NA + KR) + minute-by-minute timelines · 3 tier groups · patches 26.23–26.24 · ~700k team-minute rows |
 | **Stack** | Python 3.11+, requests, SQLite (collector state), pandas, Parquet (pyarrow), PostgreSQL 16, Apache Airflow 3, Docker, numpy, matplotlib |
 | **Engineering** | Rate-limited resumable collector · pure-function transforms · 12 data-quality checks · idempotent Postgres loads · Airflow DAG · multi-region · 71 tests (incl. against real Postgres in CI) |
 
@@ -174,11 +176,41 @@ Full tables: [`results/analysis2/summary.md`](results/analysis2/summary.md).
   0–12% of the time. At 3–4k behind, though, teams that played on still won about 1 in 5 games,
   and 13% of GM–Challenger teams surrendered there anyway.
 
+### Region comparison: NA vs KR
+
+Same definitions, 6,000 KR games collected the same way (2,000 per tier group, since
+2026-12-01). Both servers passed all 12 quality checks. Full tables:
+[`results/regions/summary.md`](results/regions/summary.md); KR's own analyses are in
+[`results/kr/`](results/kr/).
+
+![Early-surrender rate by server and tier group](results/regions/surrender_rates.png)
+
+![GM–Challenger odds ratio by server](results/regions/tier_odds_ratios.png)
+
+| | NA | KR |
+|---|---|---|
+| Games with a 5k+ lead at 15:00 | 19–22% | 22–26% |
+| Team ahead by 5k+ wins | 94% | 94% |
+| Early surrender, team behind at 14:00 (Iron–Emerald / Diamond–Master / GM–Challenger) | 6% / 7% / 10% | 11% / 13% / 22% |
+| GM–Challenger vs Iron–Emerald, same deficit | 1.7× (1.3–2.2) | 2.6× (2.1–3.2) |
+
+- **KR gives up about twice as readily.** In one model over both servers, a KR team behind at
+  14:00 has 2.0× the odds of an early surrender (95% CI 1.7–2.3) compared with an NA team with
+  the same gold deficit and tier.
+- **It isn't because KR games are more hopeless.** KR does have somewhat more one-sided games,
+  but a 5k+ lead wins 94% on both servers, and comebacks from 5k+ behind are similar (5–7%).
+- **The tier pattern repeats and is stronger on KR.** GM–Challenger's odds of surrendering early
+  are 2.6× Iron–Emerald's on KR (1.7× on NA), and Diamond–Master is also clearly higher on KR
+  (1.3×).
+- **The other patterns hold too.** On KR, as on NA, a growing deficit and kills lost go with
+  surrendering, and the most deaths by one player shows no association (1.00×). At 3–4k behind,
+  13% of KR teams surrender although teams that play on win 21%.
+
 ### Why it matters for players
 
-One-sided games are equally common at every skill level, but how players respond to them is
-not: top players leave sooner, and they react to momentum (kills and gold slipping away) more
-than to any single teammate. Games surrendered at a 3–4k deficit, which still win about 1 in 5
+One-sided games are about equally common at every skill level, but how players respond to them
+is not: top players leave sooner, KR players leave sooner than NA players, and both react to
+momentum (kills and gold slipping away) more than to any single teammate. Games surrendered at a 3–4k deficit, which still win about 1 in 5
 when played out, are where a nudge (for example, showing comeback odds before a vote) could
 change the outcome.
 
@@ -186,8 +218,9 @@ change the outcome.
 
 - Associations, not causes.
 - A match's tier is the tier of the player it was found through; lobbies can mix tiers.
-- NA only, two patches (26.23–26.24), December 2026. The match API reports these as game
-  versions 16.23 and 16.24; the `patch` column keeps the API value.
+- Two servers (NA, KR), two patches (26.23–26.24), December 2026. The patch mix differs a little
+  (KR has more 26.24 games). The match API reports these patches as game versions 16.23 and
+  16.24; the `patch` column keeps the API value.
 - The surrender model sees only the team-level state at 14:00, not chat, pings or the vote itself.
 
 ## Orchestration (Postgres + Airflow)

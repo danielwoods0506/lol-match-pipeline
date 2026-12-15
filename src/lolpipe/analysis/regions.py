@@ -28,9 +28,11 @@ def load_server(processed: Path) -> tuple[pd.DataFrame, pd.DataFrame]:
 def compare(per_server: dict[str, tuple[pd.DataFrame, pd.DataFrame]],
             threshold: int = 5000) -> dict[str, pd.DataFrame]:
     stomp_rows, surrender_rows, model_rows = [], [], []
+    snaps = []
     for server, (fm, ftm) in per_server.items():
         leads = leads_at(fm, ftm)
         snap = behind_team_snapshots(fm, ftm)
+        snaps.append(snap.assign(server=server))
         for group in GROUP_ORDER:
             g = leads[leads.tier_group == group]
             k = int((g.abs_lead >= threshold).sum())
@@ -54,7 +56,24 @@ def compare(per_server: dict[str, tuple[pd.DataFrame, pd.DataFrame]],
                                "or_low": r.or_low, "or_high": r.or_high, "z": r.z})
     return {"stomp_rates": pd.DataFrame(stomp_rows),
             "surrender_rates": pd.DataFrame(surrender_rows),
-            "tier_odds_ratios": pd.DataFrame(model_rows)}
+            "tier_odds_ratios": pd.DataFrame(model_rows),
+            "server_odds_ratios": pooled_server_model(pd.concat(snaps, ignore_index=True),
+                                                      list(per_server))}
+
+
+def pooled_server_model(snap: pd.DataFrame, servers: list[str]) -> pd.DataFrame:
+    """One model over all servers: early surrender ~ gold deficit + tier + server.
+
+    The server terms answer "at the same deficit and tier, how much more likely is a team on
+    this server to surrender early than on the first server listed?"
+    """
+    X, y = model_frame(snap)
+    X = X[["gold_deficit_k", "tier_diamond_master", "tier_gm_challenger"]].copy()
+    for server in servers[1:]:
+        X[f"server_{server}"] = (snap.server == server).astype(float)
+    fit = fit_logit(X, y)
+    out = fit[fit.term != "intercept"][["term", "odds_ratio", "or_low", "or_high", "z"]]
+    return out.assign(reference_server=servers[0]).reset_index(drop=True)
 
 
 def summary_markdown(results: dict[str, pd.DataFrame], servers: list[str]) -> str:
@@ -87,4 +106,14 @@ def summary_markdown(results: dict[str, pd.DataFrame], servers: list[str]) -> st
             r = m[(m.server == server) & (m.term == term)].iloc[0]
             cells.append(f"{r.odds_ratio:.2f}× ({r.or_low:.2f}–{r.or_high:.2f})")
         lines.append(f"| {SERVER_LABELS.get(server, server)} | " + " | ".join(cells) + " |")
+    pooled = results["server_odds_ratios"]
+    ref = SERVER_LABELS.get(servers[0], servers[0])
+    lines += ["", f"## All servers in one model (reference: {ref}, Iron–Emerald)", "",
+              "Early surrender ~ gold deficit + tier group + server.", "",
+              "| Term | Odds ratio | 95% interval |", "|---|---|---|"]
+    names = {"gold_deficit_k": "Gold deficit (per 1k)",
+             "tier_diamond_master": "Diamond–Master", "tier_gm_challenger": "GM–Challenger"}
+    for r in pooled.itertuples():
+        label = names.get(r.term) or f"{SERVER_LABELS.get(r.term[7:], r.term[7:])} vs {ref}"
+        lines.append(f"| {label} | {r.odds_ratio:.2f}× | {r.or_low:.2f}–{r.or_high:.2f} |")
     return "\n".join(lines) + "\n"
