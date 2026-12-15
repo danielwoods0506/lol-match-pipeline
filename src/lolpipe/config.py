@@ -33,6 +33,17 @@ def tier_group(tier: str) -> str:
     raise ValueError(f"Unknown tier: {tier!r}")
 
 
+# The match API reports the client version (gameVersion "16.24.x"); Riot's public patch notes
+# use a year-based name for the same patch ("26.24"). Only the major number differs.
+PUBLIC_PATCH_MAJOR = {"16": "26"}
+
+
+def public_patch_name(patch: str) -> str:
+    """'16.24' -> '26.24' (public patch name); unknown majors are returned unchanged."""
+    major, _, minor = patch.partition(".")
+    return f"{PUBLIC_PATCH_MAJOR.get(major, major)}.{minor}" if minor else patch
+
+
 # Riot routing per server: (platform host for league-v4, regional host for match-v5)
 SERVERS: dict[str, tuple[str, str]] = {
     "na": ("na1", "americas"),

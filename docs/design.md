@@ -13,7 +13,7 @@ Decisions made so far. Update this file when a decision changes.
 |---|---|
 | Region | NA (`na1` platform, `americas` regional routing) |
 | Queue | Ranked Solo/Duo only (queue id 420) |
-| Patches | Limit to 1–2 recent patches so patch changes don't confound tier comparisons |
+| Patches | Limit to 1–2 recent patches so patch changes don't confound tier comparisons. The data covers public patches 26.23–26.24, which the match API reports as game versions 16.23–16.24 |
 | Tier groups | `iron_emerald` (Iron–Emerald), `diamond_master` (Diamond–Master), `gm_challenger` (Grandmaster–Challenger) |
 | Match tier label | Tier of the seed player the match was found through (known limitation: lobbies can mix tiers) |
 
@@ -80,7 +80,7 @@ no player IDs) are committed under `results/analysis1/`.
 - Sample: non-remake games with a 15:00 frame (5,821 of 6,000).
 - Rates use 95% Wilson intervals; group differences use a chi-square test (df = 2, closed-form
   p-value, so no SciPy dependency).
-- Robustness: the 5k stomp rate moves by up to ~3.5 points between patches 16.23 and 16.24
+- Robustness: the 5k stomp rate moves by up to ~3.5 points between patches 26.23 and 26.24
   within a group. Grandmaster–Challenger is highest in both patches, but Iron–Emerald and
   Diamond–Master swap places, which supports reading the group differences as small.
 
