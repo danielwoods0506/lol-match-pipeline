@@ -96,6 +96,23 @@ no player IDs) are committed under `results/analysis1/`.
 - Logistic regression fitted with numpy IRLS (`analysis/logit.py`), Wald 95% intervals reported
   as odds ratios. Two models: gold + tier, and all features.
 
+## Warehouse and orchestration
+
+- **Postgres** (`src/lolpipe/load/`): schema `lol` with `dim_tier_group`, `dim_patch` and the four
+  fact tables; primary and foreign keys, CHECK constraints (team IDs, final frame ⇔ null minute),
+  and a partial unique index on (minute, match_id, team_id). Loads COPY into a temp staging table
+  and upsert, so they are idempotent; each run is logged in `lol.load_run`. `platform` is taken
+  from the match ID prefix so several regions can share one warehouse.
+- **SQL views** `v_leads_at_15`, `v_stomp_rates`, `v_surrender_rates` reproduce the analysis
+  numbers in SQL; on the NA data they match the Python results exactly.
+- **Airflow 3** (`airflow/dags/lol_pipeline.py`): one DAG, collect → transform → quality → load →
+  two analyses. Step definitions live in `lolpipe.orchestration` so they are tested without
+  Airflow. Collection uses `--add-per-group` so a scheduled run keeps adding recent games instead
+  of stopping at a fixed total. `collect` and `quality` never retry (an expired key or a failed
+  check needs a person).
+- Verified on 2026-12-14 with Airflow 3.4.1: the DAG imports cleanly and every task except
+  `collect` ran through `airflow tasks test` on the real data and a local Postgres 16.
+
 ## Analysis rules
 
 - Surrender features use only values from **before** the surrender (minute-14 snapshot). No end-of-game stats (data leakage).

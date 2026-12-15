@@ -103,3 +103,36 @@ def test_raw_store_roundtrip(tmp_path):
     raw.save("matches", "NA1_1", {"a": [1, 2]})
     assert raw.load("matches", "NA1_1") == {"a": [1, 2]}
     assert not list((tmp_path / "raw" / "matches").glob("*.tmp"))
+
+
+def test_per_group_targets(store, tmp_path):
+    riot = FakeRiot()
+    raw = RawStore(tmp_path / "data")
+    sample_players(riot, store, players_per_group=12)
+    discover_matches(riot, store, target_per_group={"iron_emerald": 2, "diamond_master": 4,
+                                                    "gm_challenger": 1})
+    download_matches(riot, store, raw, target_per_group={"iron_emerald": 2,
+                                                         "diamond_master": 4,
+                                                         "gm_challenger": 1})
+    done = {g: store.match_count(g, ("done",))
+            for g in ("iron_emerald", "diamond_master", "gm_challenger")}
+    assert done == {"iron_emerald": 2, "diamond_master": 4, "gm_challenger": 1}
+
+
+def test_cli_add_per_group_sets_targets_from_current_counts(monkeypatch, tmp_path):
+    from lolpipe.ingest import cli
+
+    seen = {}
+    monkeypatch.setenv("RIOT_API_KEY", "test")
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(cli, "sample_players", lambda *a, **k: None)
+    monkeypatch.setattr(cli, "discover_matches", lambda *a, **k: None)
+    monkeypatch.setattr(cli, "download_matches",
+                        lambda client, state, raw, target, **k: seen.update(target))
+    s = StateStore(tmp_path / "collector.sqlite")
+    s.add_matches(["NA1_1", "NA1_2"], "p", "GOLD", "iron_emerald")
+    for m in ("NA1_1", "NA1_2"):
+        s.mark_done(m, "16.24", 1500, 420)
+    s.close()
+    assert cli.main(["run", "--add-per-group", "5"]) == 0
+    assert seen == {"iron_emerald": 7, "diamond_master": 5, "gm_challenger": 5}

@@ -20,6 +20,7 @@ lolpipe-collect = "lolpipe.ingest.cli:main"
 lolpipe-transform = "lolpipe.transform.build:main"
 lolpipe-quality = "lolpipe.quality.checks:main"
 lolpipe-analyze = "lolpipe.analysis.cli:main"
+lolpipe-load = "lolpipe.load.warehouse:main"
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff>=0.5"]

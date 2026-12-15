@@ -20,6 +20,13 @@ log = logging.getLogger(__name__)
 
 MAX_PAGES_PER_DIVISION = 5
 
+Target = int | dict[str, int]
+
+
+def target_for(target: Target, group: str) -> int:
+    """A target is one number for every group, or a number per group."""
+    return target[group] if isinstance(target, dict) else target
+
 
 def sample_players(client: RiotClient, state: StateStore, players_per_group: int,
                    seed: int = 42, groups: tuple[str, ...] = tuple(TIER_GROUPS)) -> None:
@@ -63,13 +70,14 @@ def _division_entries(client: RiotClient, tier: str, division: str, want: int) -
     return entries
 
 
-def discover_matches(client: RiotClient, state: StateStore, target_per_group: int,
+def discover_matches(client: RiotClient, state: StateStore, target_per_group: Target,
                      matches_per_player: int = 20, start_time: int | None = None,
                      groups: tuple[str, ...] = tuple(TIER_GROUPS)) -> None:
     """Collect ranked solo match IDs from sampled players until each group has enough."""
     for group in groups:
+        target = target_for(target_per_group, group)
         for player in state.undiscovered_players(group):
-            if state.match_count(group) >= target_per_group:
+            if state.match_count(group) >= target:
                 break
             try:
                 ids = client.match_ids(player["puuid"], count=matches_per_player,
@@ -80,15 +88,15 @@ def discover_matches(client: RiotClient, state: StateStore, target_per_group: in
             state.mark_player_discovered(player["puuid"])
             log.debug("%s: %d ids, %d new", player["tier"], len(ids), new)
         have = state.match_count(group)
-        if have < target_per_group:
+        if have < target:
             log.warning("%s has %d/%d match IDs and no players left; sample more players "
-                        "(raise --players-per-group)", group, have, target_per_group)
+                        "(raise --players-per-group)", group, have, target)
         else:
             log.info("%s: %d match IDs discovered", group, have)
 
 
 def download_matches(client: RiotClient, state: StateStore, raw: RawStore,
-                     target_per_group: int, groups: tuple[str, ...] = tuple(TIER_GROUPS),
+                     target_per_group: Target, groups: tuple[str, ...] = tuple(TIER_GROUPS),
                      log_every: int = 25) -> int:
     """Download match + timeline, one match per group in turn so groups stay balanced."""
     downloaded = 0
@@ -96,7 +104,7 @@ def download_matches(client: RiotClient, state: StateStore, raw: RawStore,
     while True:
         progressed = False
         for group in groups:
-            if state.match_count(group, ("done",)) >= target_per_group:
+            if state.match_count(group, ("done",)) >= target_for(target_per_group, group):
                 continue
             pending = state.pending_matches(group, limit=1)
             if not pending:

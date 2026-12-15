@@ -19,8 +19,8 @@ and uses them to answer two player-experience questions across skill tiers:
 | | |
 |---|---|
 | **Data** | 6,000 matches + minute-by-minute timelines · 3 tier groups · patches 16.23–16.24 · 356k team-minute rows |
-| **Stack** | Python 3.11+, requests, SQLite (collector state), pandas, Parquet (pyarrow), numpy, matplotlib |
-| **Engineering** | Rate-limited resumable collector · pure-function transforms · 12 data-quality checks · 55 tests · GitHub Actions CI |
+| **Stack** | Python 3.11+, requests, SQLite (collector state), pandas, Parquet (pyarrow), PostgreSQL 16, Apache Airflow 3, Docker, numpy, matplotlib |
+| **Engineering** | Rate-limited resumable collector · pure-function transforms · 12 data-quality checks · idempotent Postgres loads · Airflow DAG · 66 tests (incl. against real Postgres in CI) |
 
 ## Pipeline
 
@@ -38,18 +38,25 @@ flowchart LR
     subgraph quality["3 · Quality gate  (lolpipe-quality)"]
         F --> G{"12 checks<br/>pass?"}
     end
-    subgraph analyze["4 · Analyze  (lolpipe-analyze)"]
-        G -- yes --> H["Stats + models<br/>Wilson CI · chi-square · logistic"]
+    subgraph load["4 · Load  (lolpipe-load)"]
+        G -- yes --> K[("Postgres warehouse<br/>schema lol · keys · SQL views")]
+    end
+    subgraph analyze["5 · Analyze  (lolpipe-analyze)"]
+        K --> H["Stats + models<br/>Wilson CI · chi-square · logistic"]
         H --> I["results/<br/>CSV · charts · summary.md"]
     end
     G -- no --> J["quality_report.json<br/>exit code 1"]
 ```
 
+The whole chain runs as one Airflow DAG (`lol_match_pipeline`), daily or on demand; see
+[Orchestration](#orchestration-postgres--airflow).
+
 | Stage | What it does | Key design choices |
 |---|---|---|
 | **Collect** | Samples players evenly per tier, gathers their ranked match IDs, downloads match + timeline | One sliding-window limiter per routing host; `Retry-After` on 429; SQLite checkpoint so any stop (key expiry, Ctrl+C, reboot) resumes; round-robin downloads keep tier groups balanced; atomic file writes |
 | **Transform** | Raw JSON → 4 Parquet tables | Parsing is pure functions (no I/O) so every rule is unit-tested; teams mapped from match data, never assumed from participant number; one row per team per minute, with the end-of-game frame flagged separately |
-| **Quality gate** | 12 checks: uniqueness, completeness, accuracy, validity, consistency | Rebuilds end-of-game totals from timeline events and compares them with Riot's own totals; JSON report; non-zero exit so a scheduled run stops before analysis |
+| **Quality gate** | 12 checks: uniqueness, completeness, accuracy, validity, consistency | Rebuilds end-of-game totals from timeline events and compares them with Riot's own totals; JSON report; non-zero exit so a scheduled run stops before loading |
+| **Load** | Parquet → Postgres star schema (`lol.fact_*`, `lol.dim_*`) plus analysis views | COPY into a staging table, then `INSERT … ON CONFLICT DO UPDATE`, so re-runs never duplicate; primary/foreign keys and CHECK constraints; every run logged in `lol.load_run` |
 | **Analyze** | Two analyses with charts and generated summaries | Statistics without SciPy (Wilson intervals, chi-square, logistic regression by IRLS); only values from *before* a surrender are used as features |
 
 ### Data model
@@ -182,6 +189,40 @@ change the outcome.
 - NA only, two patches (16.23–16.24), December 2026.
 - The surrender model sees only the team-level state at 14:00, not chat, pings or the vote itself.
 
+## Orchestration (Postgres + Airflow)
+
+`docker compose up -d --build` starts two containers:
+
+- **warehouse**: Postgres 16 with the `lol` schema (created on first load).
+- **airflow**: Airflow 3 (`airflow standalone`) with the lolpipe commands installed and the
+  `lol_match_pipeline` DAG, at <http://localhost:8080> (local only, no login).
+
+```mermaid
+flowchart LR
+    collect --> transform --> quality --> load --> analyze_stomps
+    load --> analyze_surrender
+```
+
+| Task | Command | Notes |
+|---|---|---|
+| `collect` | `lolpipe-collect run --add-per-group N --since <run date − lookback>` | Adds N new matches per tier group; no retry, so an expired key fails fast |
+| `transform` | `lolpipe-transform` | Rebuilds the Parquet tables |
+| `quality` | `lolpipe-quality` | Any failed check stops the run before loading |
+| `load` | `lolpipe-load` | Idempotent upsert + views |
+| `analyze_*` | `lolpipe-analyze stomps` / `surrender` | Writes `results/` |
+
+The steps are defined once in `src/lolpipe/orchestration.py` and unit-tested; the DAG file only
+turns them into tasks. Parameters (`add_per_group`, `lookback_days`) can be changed when
+triggering a run. Daily unattended runs need a personal API key, since development keys expire
+every 24 hours.
+
+The warehouse can be queried directly, for example the analysis-1 numbers in SQL:
+
+```sql
+SELECT platform, tier_group, games, rate_5k, leader_win_rate_5k
+FROM lol.v_stomp_rates ORDER BY tier_order;
+```
+
 ## Quick start
 
 ```bash
@@ -189,7 +230,7 @@ git clone https://github.com/danielwoods0506/lol-match-pipeline.git
 cd lol-match-pipeline
 python3 -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\Activate.ps1
 pip install -e ".[dev,analysis]"
-pytest                                                # 55 tests, no network or key needed
+pytest                                                # 66 tests, no network or key needed
 ```
 
 To collect your own data, get a development key at <https://developer.riotgames.com>, then
@@ -207,7 +248,10 @@ lolpipe-transform
 # 3. Check data quality (exit code 1 on failure, report in data/processed/quality_report.json)
 lolpipe-quality
 
-# 4. Run the analyses (results/analysis1, results/analysis2)
+# 4. Load into Postgres (needs `docker compose up -d warehouse` and DATABASE_URL in .env)
+lolpipe-load
+
+# 5. Run the analyses (results/analysis1, results/analysis2)
 lolpipe-analyze stomps
 lolpipe-analyze surrender
 ```
@@ -230,7 +274,11 @@ src/lolpipe/
   ingest/              Riot client, rate limiter, SQLite state, raw storage, collector CLI
   transform/           pure parsers (parse.py) and table build (build.py)
   quality/             data-quality checks and CLI
+  load/                Postgres loader, schema.sql, views.sql
   analysis/            statistics, logistic regression, analyses, charts, CLI
+  orchestration.py     pipeline steps and order (used by the Airflow DAG)
+airflow/dags/          the Airflow DAG
+docker/                Airflow image (lolpipe installed)
 tests/                 unit and end-to-end tests against a fake API and synthetic matches
 docs/
   design.md            decisions, definitions and how they changed
