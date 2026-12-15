@@ -1,0 +1,7 @@
+server,tier_group,teams,early_surrenders,rate,ci_low,ci_high
+na,iron_emerald,1897,119,0.0627,0.0527,0.0746
+na,diamond_master,1951,140,0.0718,0.0611,0.0841
+na,gm_challenger,1974,207,0.1049,0.0921,0.1192
+kr,iron_emerald,1897,215,0.1133,0.0998,0.1284
+kr,diamond_master,1946,247,0.1269,0.1129,0.1425
+kr,gm_challenger,1976,425,0.2151,0.1975,0.2337

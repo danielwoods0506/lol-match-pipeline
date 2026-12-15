@@ -1,0 +1,7 @@
+server,tier_group,games,stomps,rate,ci_low,ci_high,leader_win_rate
+na,iron_emerald,1897,357,0.1882,0.1712,0.2064,0.93
+na,diamond_master,1950,372,0.1908,0.1739,0.2088,0.9516
+na,gm_challenger,1974,426,0.2158,0.1982,0.2345,0.9484
+kr,iron_emerald,1897,451,0.2377,0.2191,0.2574,0.9424
+kr,diamond_master,1946,433,0.2225,0.2046,0.2415,0.9376
+kr,gm_challenger,1976,512,0.2591,0.2403,0.2789,0.9531

@@ -1,0 +1,4 @@
+tier_group,min_lead,games,comebacks,rate,ci_low,ci_high
+iron_emerald,5000,451,26,0.0576,0.0396,0.0831
+diamond_master,5000,433,27,0.0624,0.0432,0.0892
+gm_challenger,5000,512,24,0.0469,0.0317,0.0688
