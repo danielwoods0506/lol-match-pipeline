@@ -33,6 +33,30 @@ def tier_group(tier: str) -> str:
     raise ValueError(f"Unknown tier: {tier!r}")
 
 
+# Riot routing per server: (platform host for league-v4, regional host for match-v5)
+SERVERS: dict[str, tuple[str, str]] = {
+    "na": ("na1", "americas"),
+    "kr": ("kr", "asia"),
+    "euw": ("euw1", "europe"),
+}
+DEFAULT_SERVER = "na"
+
+
+def server_data_dir(base: Path, server: str | None) -> Path:
+    """NA keeps the original layout (data/); other servers get their own folder (data/kr/)."""
+    return base if server in (None, DEFAULT_SERVER) else base / server
+
+
+def server_results_dir(server: str | None) -> Path:
+    return Path("results") if server in (None, DEFAULT_SERVER) else Path("results") / server
+
+
+def add_server_argument(parser) -> None:
+    parser.add_argument("--server", choices=sorted(SERVERS), default=None,
+                        help="Riot server to work on (default: na, or RIOT_PLATFORM/RIOT_REGION "
+                             "from .env). Non-NA data lives in DATA_DIR/<server>/")
+
+
 @dataclass(frozen=True)
 class Settings:
     riot_api_key: str
@@ -42,16 +66,24 @@ class Settings:
     database_url: str
 
 
-def load_settings(require_api_key: bool = True) -> Settings:
-    """Load settings from the environment. Raises if the API key is required but missing."""
+def load_settings(require_api_key: bool = True, server: str | None = None) -> Settings:
+    """Load settings from the environment. Raises if the API key is required but missing.
+
+    With `server`, routing comes from SERVERS and the data folder is DATA_DIR/<server>
+    (DATA_DIR itself for NA).
+    """
     load_dotenv()
     api_key = os.getenv("RIOT_API_KEY", "").strip()
     if require_api_key and not api_key:
         raise RuntimeError("RIOT_API_KEY is not set. Copy .env.example to .env and add your key.")
+    if server is not None and server not in SERVERS:
+        raise ValueError(f"Unknown server {server!r}; choose from {sorted(SERVERS)}")
+    platform, region = SERVERS[server] if server else (
+        os.getenv("RIOT_PLATFORM", "na1"), os.getenv("RIOT_REGION", "americas"))
     return Settings(
         riot_api_key=api_key,
-        platform=os.getenv("RIOT_PLATFORM", "na1"),
-        region=os.getenv("RIOT_REGION", "americas"),
-        data_dir=Path(os.getenv("DATA_DIR", "./data")),
+        platform=platform,
+        region=region,
+        data_dir=server_data_dir(Path(os.getenv("DATA_DIR", "./data")), server),
         database_url=os.getenv("DATABASE_URL", ""),
     )

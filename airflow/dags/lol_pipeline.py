@@ -16,6 +16,7 @@ import pendulum
 from airflow.providers.standard.operators.bash import BashOperator
 from airflow.sdk import DAG, Param
 
+from lolpipe.config import SERVERS
 from lolpipe.orchestration import DEFAULT_PARAMS, STEPS
 
 PROJECT_DIR = os.environ.get("LOLPIPE_PROJECT_DIR", "/opt/lolpipe")
@@ -30,6 +31,8 @@ with DAG(
     doc_md=__doc__,
     tags=["lol", "riot-api"],
     params={
+        "server": Param(DEFAULT_PARAMS["server"], type="string", enum=sorted(SERVERS),
+                        description="Riot server: na, kr or euw"),
         "add_per_group": Param(DEFAULT_PARAMS["add_per_group"], type="integer", minimum=1,
                                description="New matches to download per tier group"),
         "lookback_days": Param(DEFAULT_PARAMS["lookback_days"], type="integer", minimum=1,

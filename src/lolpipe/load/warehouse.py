@@ -19,7 +19,7 @@ from pathlib import Path
 import pandas as pd
 import psycopg
 
-from lolpipe.config import load_settings
+from lolpipe.config import add_server_argument, load_settings
 from lolpipe.quality.checks import load_tables
 
 log = logging.getLogger("lolpipe")
@@ -114,9 +114,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--processed", type=Path, default=None,
                         help="processed tables folder (default: DATA_DIR/processed)")
     parser.add_argument("--database-url", default=None, help="default: DATABASE_URL")
+    add_server_argument(parser)
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-    settings = load_settings(require_api_key=False)
+    settings = load_settings(require_api_key=False, server=args.server)
     url = args.database_url or settings.database_url
     if not url:
         print("error: set DATABASE_URL in .env or pass --database-url", file=sys.stderr)

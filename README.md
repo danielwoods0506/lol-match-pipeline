@@ -20,7 +20,7 @@ and uses them to answer two player-experience questions across skill tiers:
 |---|---|
 | **Data** | 6,000 matches + minute-by-minute timelines · 3 tier groups · patches 16.23–16.24 · 356k team-minute rows |
 | **Stack** | Python 3.11+, requests, SQLite (collector state), pandas, Parquet (pyarrow), PostgreSQL 16, Apache Airflow 3, Docker, numpy, matplotlib |
-| **Engineering** | Rate-limited resumable collector · pure-function transforms · 12 data-quality checks · idempotent Postgres loads · Airflow DAG · 66 tests (incl. against real Postgres in CI) |
+| **Engineering** | Rate-limited resumable collector · pure-function transforms · 12 data-quality checks · idempotent Postgres loads · Airflow DAG · multi-region · 71 tests (incl. against real Postgres in CI) |
 
 ## Pipeline
 
@@ -223,6 +223,24 @@ SELECT platform, tier_group, games, rate_5k, leader_win_rate_5k
 FROM lol.v_stomp_rates ORDER BY tier_order;
 ```
 
+## Other regions (KR, EUW)
+
+Every command takes `--server na|kr|euw`. NA data stays in `data/`; other servers get their own
+folder (`data/kr/`, `data/euw/`) and results folder (`results/kr/…`). Riot rate limits apply per
+region, so KR and EUW can be collected at the same time in two terminals.
+
+```bash
+lolpipe-collect run --server kr --target-per-group 2000 --since 2026-12-01 --players-per-group 650
+lolpipe-transform --server kr
+lolpipe-quality --server kr
+
+# side by side: stomp rates, early-surrender rates, GM–Challenger odds ratio per server
+lolpipe-analyze regions --servers na kr euw        # writes results/regions/
+```
+
+The warehouse keeps every server in the same tables (`platform` column), and the SQL views group
+by it. The Airflow DAG has a `server` parameter.
+
 ## Quick start
 
 ```bash
@@ -230,7 +248,7 @@ git clone https://github.com/danielwoods0506/lol-match-pipeline.git
 cd lol-match-pipeline
 python3 -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\Activate.ps1
 pip install -e ".[dev,analysis]"
-pytest                                                # 66 tests, no network or key needed
+pytest                                                # 71 tests, no network or key needed
 ```
 
 To collect your own data, get a development key at <https://developer.riotgames.com>, then
@@ -290,5 +308,4 @@ results/               analysis outputs (aggregates only, no player IDs)
 
 - Load the fact tables into Postgres (`docker-compose.yml` is ready) and add an Airflow DAG for
   collect → transform → quality → analyze.
-- Repeat on another region (KR or EUW) to see whether the tier differences hold.
 - Request a personal API key for unattended collection.

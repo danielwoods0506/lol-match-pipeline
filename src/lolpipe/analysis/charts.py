@@ -157,3 +157,74 @@ def odds_ratio_chart(model: pd.DataFrame, labels: dict[str, str], path: Path) ->
     fig.savefig(path)
     plt.close(fig)
     return path
+
+
+def region_rates_chart(rates: pd.DataFrame, servers: list[str], title: str, subtitle: str,
+                       ylabel: str, path: Path) -> Path:
+    """Grouped bars: one group per server, one bar per tier group, with 95% intervals."""
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    from lolpipe.analysis.regions import SERVER_LABELS
+
+    fig, ax = plt.subplots(figsize=(8, 4.4), dpi=150)
+    width = 0.26
+    for i, group in enumerate(GROUP_ORDER):
+        g = rates[rates.tier_group == group].set_index("server").reindex(servers)
+        xs = [s_i + (i - 1) * (width + 0.02) for s_i in range(len(servers))]
+        ax.bar(xs, g.rate * 100, width=width, color=COLORS[group], label=GROUP_LABELS[group],
+               edgecolor="white", linewidth=2)
+        ax.errorbar(xs, g.rate * 100, yerr=[(g.rate - g.ci_low) * 100,
+                                            (g.ci_high - g.rate) * 100],
+                    fmt="none", ecolor="#4a4a4a", elinewidth=1, capsize=3)
+    ax.set_xticks(range(len(servers)), [SERVER_LABELS.get(s, s) for s in servers])
+    ax.set_ylabel(ylabel, color=TEXT_SECONDARY, fontsize=9.5)
+    ax.legend(frameon=False, fontsize=9, ncol=3, loc="upper center",
+              bbox_to_anchor=(0.5, -0.1))
+    _style(ax, title, subtitle)
+    fig.tight_layout()
+    fig.savefig(path)
+    plt.close(fig)
+    return path
+
+
+def region_odds_chart(odds: pd.DataFrame, servers: list[str], path: Path) -> Path:
+    """GM–Challenger vs Iron–Emerald odds ratio per server, with 95% intervals."""
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    from lolpipe.analysis.regions import SERVER_LABELS
+
+    gm = odds[odds.term == "tier_gm_challenger"].set_index("server").reindex(servers)
+    fig, ax = plt.subplots(figsize=(8, 3.2), dpi=150)
+    ys = list(range(len(servers)))[::-1]
+    for y, server in zip(ys, servers, strict=True):
+        r = gm.loc[server]
+        clear = r.or_low > 1 or r.or_high < 1
+        color = COLORS["gm_challenger"] if clear else "#9c9c9c"
+        ax.plot([r.or_low, r.or_high], [y, y], color=color, lw=2, solid_capstyle="round")
+        ax.plot(r.odds_ratio, y, MARKERS["gm_challenger"], color=color, ms=9,
+                markeredgecolor="white", markeredgewidth=1.5)
+        ax.text(r.or_high * 1.04, y, f"{r.odds_ratio:.2f}×", va="center", fontsize=9,
+                color=TEXT)
+    ax.axvline(1, color="#6b6b6b", lw=1, ls=(0, (3, 3)))
+    ax.set_xscale("log")
+    ax.minorticks_off()
+    ticks = [0.5, 0.75, 1, 1.5, 2, 3]
+    ax.set_xticks(ticks, [f"{t:g}×" for t in ticks])
+    ax.set_xlim(0.5, 3.5)
+    ax.set_yticks(ys, [SERVER_LABELS.get(s, s) for s in servers])
+    ax.set_xlabel("Odds ratio, GM–Challenger vs Iron–Emerald, same gold deficit (log scale)",
+                  color=TEXT_SECONDARY, fontsize=9.5)
+    _style(ax, "Do top players give up sooner on every server?",
+           "Early surrender of the team behind at 14:00. Colored: 95% interval excludes 1×.")
+    ax.xaxis.grid(True, color=GRID, linewidth=0.8)
+    ax.yaxis.grid(False)
+    fig.tight_layout()
+    fig.savefig(path)
+    plt.close(fig)
+    return path
