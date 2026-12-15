@@ -18,7 +18,7 @@ and uses them to answer two player-experience questions across skill tiers:
 
 | | |
 |---|---|
-| **Data** | 6,000 matches + minute-by-minute timelines · 3 tier groups · patches 16.23–16.24 · 356k team-minute rows |
+| **Data** | 6,000 matches + minute-by-minute timelines · 3 tier groups · patches 26.23–26.24 · 356k team-minute rows |
 | **Stack** | Python 3.11+, requests, SQLite (collector state), pandas, Parquet (pyarrow), PostgreSQL 16, Apache Airflow 3, Docker, numpy, matplotlib |
 | **Engineering** | Rate-limited resumable collector · pure-function transforms · 12 data-quality checks · idempotent Postgres loads · Airflow DAG · multi-region · 71 tests (incl. against real Postgres in CI) |
 
@@ -129,7 +129,7 @@ than assuming the API means what its field names say:
 
 ### Analysis 1: how often is a game already decided at 15 minutes?
 
-6,000 NA ranked solo games (2,000 per tier group, patches 16.23–16.24); 5,821 reached 15:00.
+6,000 NA ranked solo games (2,000 per tier group, patches 26.23–26.24); 5,821 reached 15:00.
 Full tables: [`results/analysis1/summary.md`](results/analysis1/summary.md).
 
 ![Share of one-sided games at 15 minutes](results/analysis1/stomp_rates.png)
@@ -186,7 +186,8 @@ change the outcome.
 
 - Associations, not causes.
 - A match's tier is the tier of the player it was found through; lobbies can mix tiers.
-- NA only, two patches (16.23–16.24), December 2026.
+- NA only, two patches (26.23–26.24), December 2026. The match API reports these as game
+  versions 16.23 and 16.24; the `patch` column keeps the API value.
 - The surrender model sees only the team-level state at 14:00, not chat, pings or the vote itself.
 
 ## Orchestration (Postgres + Airflow)

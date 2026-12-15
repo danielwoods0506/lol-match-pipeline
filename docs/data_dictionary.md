@@ -13,7 +13,7 @@ Built from `data/raw/` for every match the collector marked `done`, and checked 
 | `seed_tier` | str | That player's tier, e.g. `GOLD`. |
 | `queue_id` | int | 420 = Ranked Solo/Duo. |
 | `game_version` | str | Full client version, e.g. `16.24.846.9498`. |
-| `patch` | str | Major.minor patch, e.g. `16.24`. |
+| `patch` | str | Major.minor of the API game version, e.g. `16.24`. This is public patch **26.24**: Riot's patch notes use a year-based name, and only the major number differs (see `config.public_patch_name`). |
 | `game_start_ms` | int | Game start, Unix epoch milliseconds. |
 | `game_duration_s` | int | Game length in seconds. |
 | `winning_team_id` | int | 100 (blue) or 200 (red). |

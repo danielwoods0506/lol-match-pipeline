@@ -38,3 +38,11 @@ def test_settings_from_env(monkeypatch, tmp_path):
     assert settings.riot_api_key == "test-key"
     assert settings.platform == "kr"
     assert settings.region == "americas"
+
+
+def test_public_patch_name():
+    from lolpipe.config import public_patch_name
+
+    assert public_patch_name("16.24") == "26.24"
+    assert public_patch_name("17.1") == "17.1"  # unknown major: unchanged
+    assert public_patch_name("16") == "16"

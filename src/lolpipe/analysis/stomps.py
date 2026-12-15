@@ -11,6 +11,7 @@ from __future__ import annotations
 import pandas as pd
 
 from lolpipe.analysis.stats import chi_square_independence, wilson_interval
+from lolpipe.config import public_patch_name
 
 GROUP_ORDER = ["iron_emerald", "diamond_master", "gm_challenger"]
 GROUP_LABELS = {"iron_emerald": "Iron–Emerald", "diamond_master": "Diamond–Master",
@@ -116,7 +117,9 @@ def summary_markdown(leads: pd.DataFrame, results: dict[str, pd.DataFrame]) -> s
         "# Analysis 1: one-sided games at 15 minutes",
         "",
         f"Sample: {len(leads):,} ranked solo games (NA, patches "
-        f"{', '.join(sorted(leads.patch.unique()))}) that reached 15:00, remakes excluded.",
+        f"{', '.join(public_patch_name(p) for p in sorted(leads.patch.unique()))}; API game "
+        f"versions {', '.join(sorted(leads.patch.unique()))}) that reached 15:00, "
+        "remakes excluded.",
         "Lead = team gold difference at the 15:00 timeline frame. Intervals are 95% Wilson.",
         "",
         "## Share of games with a lead of at least X at 15:00",

@@ -1,6 +1,6 @@
 # Analysis 1: one-sided games at 15 minutes
 
-Sample: 5,821 ranked solo games (NA, patches 16.23, 16.24) that reached 15:00, remakes excluded.
+Sample: 5,821 ranked solo games (NA, patches 26.23, 26.24; API game versions 16.23, 16.24) that reached 15:00, remakes excluded.
 Lead = team gold difference at the 15:00 timeline frame. Intervals are 95% Wilson.
 
 ## Share of games with a lead of at least X at 15:00
