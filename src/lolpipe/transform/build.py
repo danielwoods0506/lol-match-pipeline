@@ -18,7 +18,7 @@ import pandas as pd
 
 from lolpipe.config import add_server_argument, load_settings
 from lolpipe.ingest.storage import RawStore
-from lolpipe.transform.parse import parse_match, parse_teams, parse_timeline
+from lolpipe.transform.parse import has_result, parse_match, parse_teams, parse_timeline
 
 log = logging.getLogger("lolpipe")
 
@@ -39,13 +39,16 @@ def downloaded_matches(state_db: Path) -> list[sqlite3.Row]:
 
 def build_tables(raw: RawStore, matches: list) -> dict[str, pd.DataFrame]:
     match_rows, team_rows, participant_rows, minute_rows = [], [], [], []
-    skipped = 0
+    skipped, no_result = 0, []
     for n, m in enumerate(matches, 1):
         match_id = m["match_id"]
         if not (raw.exists("matches", match_id) and raw.exists("timelines", match_id)):
             skipped += 1
             continue
         match = raw.load("matches", match_id)
+        if not has_result(match):
+            no_result.append(match_id)
+            continue
         match_row, participants = parse_match(match, m["tier_group"], m["seed_tier"])
         team_of = {p["participant_id"]: p["team_id"] for p in participants}
         match_rows.append(match_row)
@@ -56,6 +59,9 @@ def build_tables(raw: RawStore, matches: list) -> dict[str, pd.DataFrame]:
             log.info("parsed %d / %d matches", n, len(matches))
     if skipped:
         log.warning("skipped %d matches with missing raw files", skipped)
+    if no_result:
+        log.warning("left out %d matches that were stopped without a winner: %s",
+                    len(no_result), ", ".join(no_result[:5]))
     team_minute = pd.DataFrame(minute_rows)
     if not team_minute.empty:
         team_minute["minute"] = team_minute["minute"].astype("Int64")  # null on final frame

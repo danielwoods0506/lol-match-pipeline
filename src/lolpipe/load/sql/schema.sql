@@ -30,8 +30,12 @@ CREATE TABLE IF NOT EXISTS lol.fact_match (
     surrender_before_15        boolean NOT NULL,
     surrendering_team_id       smallint CHECK (surrendering_team_id IN (100, 200)),
     riot_early_surrender_flag  boolean NOT NULL,
+    ended_by_behavior_vote     boolean NOT NULL DEFAULT false,
     loaded_at                  timestamptz NOT NULL DEFAULT now()
 );
+-- for warehouses created before this column existed
+ALTER TABLE lol.fact_match
+    ADD COLUMN IF NOT EXISTS ended_by_behavior_vote boolean NOT NULL DEFAULT false;
 CREATE INDEX IF NOT EXISTS fact_match_group_patch ON lol.fact_match (platform, tier_group, patch);
 
 CREATE TABLE IF NOT EXISTS lol.fact_team (
