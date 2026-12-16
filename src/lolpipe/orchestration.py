@@ -2,7 +2,7 @@
 
 The Airflow DAG (airflow/dags/lol_pipeline.py) is a thin wrapper that turns these steps into
 tasks, so the order and commands are unit-tested without installing Airflow.
-Commands may contain Jinja placeholders ({{ params.x }}, {{ ds }}) that Airflow fills in.
+Commands may contain Jinja placeholders ({{ params.x }}) that Airflow fills in.
 """
 
 from __future__ import annotations
@@ -19,11 +19,14 @@ class Step:
     retries: int = 1
 
 
+# A run triggered by hand can have no logical date, and then Airflow doesn't define `ds`.
+RUN_DATE = "(dag_run.logical_date or dag_run.run_after).strftime('%Y-%m-%d')"
+
 STEPS: tuple[Step, ...] = (
     Step("collect",
          "lolpipe-collect run --server {{ params.server }} "
          "--add-per-group {{ params.add_per_group }} "
-         "--since {{ macros.ds_add(ds, -params.lookback_days) }}",
+         f"--since {{{{ macros.ds_add({RUN_DATE}, -params.lookback_days) }}}}",
          "Download new ranked matches per tier group (resumable). Fails fast on an expired key.",
          retries=0),
     Step("transform", "lolpipe-transform --server {{ params.server }}",

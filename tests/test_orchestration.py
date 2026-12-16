@@ -1,5 +1,7 @@
 import tomllib
+from datetime import datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -44,3 +46,25 @@ def test_compose_mounts_the_dag_folder_and_data():
 def test_every_step_targets_the_chosen_server():
     for step in STEPS:
         assert "--server {{ params.server }}" in step.command, step.task_id
+
+
+@pytest.mark.parametrize("logical_date", [None, datetime(2026, 12, 16, 11)])
+def test_collect_start_date_with_and_without_a_logical_date(logical_date):
+    """Airflow 3 leaves out `ds` when a run triggered by hand has no logical date."""
+    jinja2 = pytest.importorskip("jinja2")
+
+    def ds_add(ds, days):
+        return (datetime.strptime(ds, "%Y-%m-%d") + timedelta(days=days)).strftime("%Y-%m-%d")
+
+    collect = next(s for s in STEPS if s.task_id == "collect")
+    env = jinja2.Environment(undefined=jinja2.StrictUndefined)
+    command = env.from_string(collect.command).render(
+        params=SimpleNamespace(server="euw", add_per_group=100, lookback_days=14),
+        macros=SimpleNamespace(ds_add=ds_add),
+        dag_run=SimpleNamespace(logical_date=logical_date, run_after=datetime(2026, 12, 16, 12)))
+    assert command == "lolpipe-collect run --server euw --add-per-group 100 --since 2026-12-02"
+
+
+def test_dag_has_no_schedule_unless_asked():
+    dag = (ROOT / "airflow" / "dags" / "lol_pipeline.py").read_text()
+    assert 'schedule=os.environ.get("LOLPIPE_SCHEDULE") or None' in dag

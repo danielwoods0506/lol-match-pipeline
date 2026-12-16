@@ -78,6 +78,17 @@ def test_load_is_idempotent_and_updates(db, processed):
     assert count(db, "fact_match") == 2
 
 
+def test_a_missing_winner_does_not_turn_the_column_into_floats(db, processed):
+    from lolpipe.load.warehouse import load
+
+    fm = pd.read_parquet(processed / "fact_match.parquet")
+    fm["winning_team_id"] = fm.winning_team_id.astype(float).where(fm.match_id != "NA1_0")
+    fm.to_parquet(processed / "fact_match.parquet")
+    load(URL, processed)
+    assert db.execute("SELECT winning_team_id FROM lol.fact_match ORDER BY match_id"
+                      ).fetchall() == [(None,), (100,)]
+
+
 def test_views_answer_the_analysis_questions(db, processed):
     from lolpipe.load.warehouse import load
 

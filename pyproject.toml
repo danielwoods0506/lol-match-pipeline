@@ -23,7 +23,7 @@ lolpipe-analyze = "lolpipe.analysis.cli:main"
 lolpipe-load = "lolpipe.load.warehouse:main"
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "ruff>=0.5"]
+dev = ["pytest>=8", "ruff>=0.5", "jinja2>=3"]
 analysis = ["matplotlib>=3.8"]
 
 [tool.hatch.build.targets.wheel]

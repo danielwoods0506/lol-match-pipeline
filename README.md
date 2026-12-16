@@ -22,7 +22,7 @@ and uses them to answer two player-experience questions across skill tiers:
 |---|---|
 | **Data** | 12,000 matches (NA + KR) + minute-by-minute timelines · 3 tier groups · patches 26.23–26.24 · ~700k team-minute rows |
 | **Stack** | Python 3.11+, requests, SQLite (collector state), pandas, Parquet (pyarrow), PostgreSQL 16, Apache Airflow 3, Docker, numpy, matplotlib |
-| **Engineering** | Rate-limited resumable collector · pure-function transforms · 12 data-quality checks · idempotent Postgres loads · Airflow DAG · multi-region · 71 tests (incl. against real Postgres in CI) |
+| **Engineering** | Rate-limited resumable collector · pure-function transforms · 12 data-quality checks · idempotent Postgres loads · Airflow DAG · multi-region · 78 tests (incl. against real Postgres in CI) |
 
 ## Pipeline
 
@@ -50,7 +50,7 @@ flowchart LR
     G -- no --> J["quality_report.json<br/>exit code 1"]
 ```
 
-The whole chain runs as one Airflow DAG (`lol_match_pipeline`), daily or on demand; see
+The whole chain runs as one Airflow DAG (`lol_match_pipeline`), on demand or daily; see
 [Orchestration](#orchestration-postgres--airflow).
 
 | Stage | What it does | Key design choices |
@@ -247,8 +247,18 @@ flowchart LR
 
 The steps are defined once in `src/lolpipe/orchestration.py` and unit-tested; the DAG file only
 turns them into tasks. Parameters (`add_per_group`, `lookback_days`) can be changed when
-triggering a run. Daily unattended runs need a personal API key, since development keys expire
-every 24 hours.
+triggering a run.
+
+**First run.** Pick `server` = `euw` and `add_per_group` = 100 for a small, separate data set:
+switch the DAG on, press **Trigger**, and set the two parameters. Transform rebuilds its tables
+from every raw file of that server, which is slow for thousands of games in a Windows folder.
+
+**New API key.** Containers read `.env` when they are created, so after changing the key run
+`docker compose up -d` again.
+
+**Daily runs.** Off by default, because development keys expire every 24 hours and Airflow starts
+a run as soon as a scheduled DAG is switched on. With a personal key, set
+`LOLPIPE_SCHEDULE=@daily` in `.env`.
 
 The warehouse can be queried directly, for example the analysis-1 numbers in SQL:
 
@@ -282,7 +292,7 @@ git clone https://github.com/danielwoods0506/lol-match-pipeline.git
 cd lol-match-pipeline
 python3 -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\Activate.ps1
 pip install -e ".[dev,analysis]"
-pytest                                                # 71 tests, no network or key needed
+pytest                                                # 78 tests (5 need Postgres), no network or key
 ```
 
 To collect your own data, get a development key at <https://developer.riotgames.com>, then
