@@ -3,9 +3,12 @@
 Runs inside the Docker image from docker/airflow.Dockerfile, where the lolpipe commands are
 installed. Steps and their order come from lolpipe.orchestration.
 
-Trigger it from the Airflow UI (http://localhost:8080). It is also scheduled daily: each run
-adds `add_per_group` new matches per tier group from the last `lookback_days` days. Development
-keys expire every 24 hours, so unattended daily runs need a personal API key.
+Trigger it from the Airflow UI (http://localhost:8080). Each run adds `add_per_group` new matches
+per tier group from the last `lookback_days` days.
+
+It has no schedule by default, because development keys expire every 24 hours and Airflow starts
+a run as soon as a scheduled DAG is switched on. With a personal API key, set
+LOLPIPE_SCHEDULE=@daily in .env.
 """
 
 from __future__ import annotations
@@ -24,7 +27,7 @@ PROJECT_DIR = os.environ.get("LOLPIPE_PROJECT_DIR", "/opt/lolpipe")
 with DAG(
     dag_id="lol_match_pipeline",
     description="Riot API -> Parquet -> quality gate -> Postgres -> analyses",
-    schedule="@daily",
+    schedule=os.environ.get("LOLPIPE_SCHEDULE") or None,
     start_date=pendulum.datetime(2026, 12, 1, tz="UTC"),
     catchup=False,
     max_active_runs=1,

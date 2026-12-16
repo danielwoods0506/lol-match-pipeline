@@ -1,0 +1,5 @@
+# Only pyproject.toml and src/ go into the image (docker/airflow.Dockerfile)
+*
+!pyproject.toml
+!src
+**/__pycache__

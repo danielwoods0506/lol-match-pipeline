@@ -46,7 +46,8 @@ def prepare(tables: dict[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
     if "platform" not in fm:
         fm["platform"] = fm.match_id.str.split("_").str[0].str.lower()
     fm["game_start"] = pd.to_datetime(fm.pop("game_start_ms"), unit="ms", utc=True)
-    fm["surrendering_team_id"] = fm.surrendering_team_id.astype("Int64")
+    for column in ("winning_team_id", "surrendering_team_id"):
+        fm[column] = fm[column].astype("Int64")  # one missing value makes pandas use 200.0
     return out
 
 
