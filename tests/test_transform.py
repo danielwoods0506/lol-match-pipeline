@@ -223,3 +223,30 @@ def test_execution_by_tower_still_counts_as_enemy_kill():
     timeline["info"]["frames"][2]["events"].append(tower_execution)
     m2 = team_rows(parse_timeline(timeline, TEAM_OF), 2)
     assert m2[200]["kills"] == 2 and m2[100]["deaths"] == 2
+
+
+def test_behavior_vote_is_not_a_surrender():
+    match = make_match(duration=12 * 60, winner=100)
+    assert not parse_match(match)[0]["ended_by_behavior_vote"]
+    for p in match["info"]["participants"]:
+        p["gameEndedInIGNBSurrender"] = True
+    row, _ = parse_match(match)
+    assert row["ended_by_behavior_vote"] and not row["ended_in_surrender"]
+    assert row["winning_team_id"] == 100
+
+
+def test_game_stopped_without_a_winner_is_left_out(tmp_path):
+    from lolpipe.ingest.storage import RawStore
+    from lolpipe.transform.build import build_tables
+
+    good, stopped = make_match("NA1_1"), make_match("NA1_2")
+    for x in (*stopped["info"]["teams"], *stopped["info"]["participants"]):
+        x["win"] = False
+    raw = RawStore(tmp_path)
+    for match, match_id in ((good, "NA1_1"), (stopped, "NA1_2")):
+        raw.save("matches", match_id, match)
+        raw.save("timelines", match_id, make_timeline(match_id))
+    matches = [{"match_id": i, "tier_group": "iron_emerald", "seed_tier": "GOLD"}
+               for i in ("NA1_1", "NA1_2")]
+    for name, table in build_tables(raw, matches).items():
+        assert set(table.match_id) == {"NA1_1"}, name

@@ -23,6 +23,10 @@ Built from `data/raw/` for every match the collector marked `done`, and checked 
 | `surrender_before_15` | bool | Surrender before 15:00. Only possible with an AFK teammate or the end-game vote, so these are "someone left / ruined game" cases, not one-sided games. Kept out of `ended_in_early_surrender`. |
 | `surrendering_team_id` | int / null | The team that surrendered (the losing team). Null if no surrender. |
 | `riot_early_surrender_flag` | bool | Riot's raw `gameEndedInEarlySurrender`. In current data it only marks remakes, so don't use it for analysis. |
+| `ended_by_behavior_vote` | bool | Riot's `gameEndedInIGNBSurrender`. Riot doesn't document it; IGNB most likely means in-game negative behavior, i.e. the end-game vote against a disruptive teammate (patch 26.10). That team is recorded as the loser. Not counted in `ended_in_surrender`. Can also be true for remakes. Rare: 43 of 23,890 games. |
+
+Games that were stopped without a winner (`endOfGameResult` = `Abort_AntiCheatExit`: both teams
+marked as losing) are left out of every table. The transform logs their IDs. 1 of 23,890 so far.
 
 ## fact_team — one row per team per match
 

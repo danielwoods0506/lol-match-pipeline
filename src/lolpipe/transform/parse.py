@@ -49,6 +49,15 @@ def other(team_id: int) -> int:
     return 200 if team_id == 100 else 100
 
 
+def has_result(match: dict[str, Any]) -> bool:
+    """False for a game that was stopped without a winner, e.g. `Abort_AntiCheatExit`.
+
+    Riot then marks both teams, and all ten players, as having lost.
+    """
+    info = match["info"]
+    return any(x.get("win") for x in (*info.get("teams", []), *info["participants"]))
+
+
 def parse_match(match: dict[str, Any], tier_group: str | None = None,
                 seed_tier: str | None = None) -> tuple[dict, list[dict]]:
     """Return (fact_match row, fact_participant rows)."""
@@ -89,6 +98,7 @@ def parse_match(match: dict[str, Any], tier_group: str | None = None,
         "surrender_before_15": surrender_before_15,
         "surrendering_team_id": surrendering_team,
         "riot_early_surrender_flag": riot_early_flag,
+        "ended_by_behavior_vote": any(p.get("gameEndedInIGNBSurrender") for p in participants),
     }
 
     participant_rows = []
