@@ -36,10 +36,11 @@ def test_bad_graphs_are_rejected():
         execution_order((Step("a", "x", "", ("b",)), Step("b", "x", "", ("a",))))
 
 
-def test_compose_mounts_the_dag_folder_and_data():
+def test_compose_mounts_the_dag_folder_and_a_data_volume():
     compose = (ROOT / "docker-compose.yml").read_text()
     assert "./airflow/dags:/opt/airflow/dags" in compose
-    assert "./data:/opt/lolpipe/data" in compose
+    assert "lolpipe-data:/opt/lolpipe/data" in compose
+    assert "- ./data:" not in compose  # SQLite can't write to a mounted Windows folder
     assert "127.0.0.1:8080:8080" in compose  # UI not exposed beyond this computer
 
 
