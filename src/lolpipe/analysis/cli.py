@@ -32,7 +32,7 @@ def run_stomps(processed: Path, out: Path, charts: bool = True) -> dict:
 
         ch.leader_win_chart(results["leader_win_curve"], out / "leader_win_curve.png")
         ch.stomp_rate_chart(results["stomp_rates"], out / "stomp_rates.png")
-    (out / "summary.md").write_text(stomps.summary_markdown(leads, results))
+    (out / "summary.md").write_text(stomps.summary_markdown(leads, results), encoding="utf-8")
     return results
 
 
@@ -44,14 +44,21 @@ def run_surrender(processed: Path, out: Path, charts: bool = True) -> dict:
     models = surrender.fit_models(snap)
     out.mkdir(parents=True, exist_ok=True)
     curve.round(4).to_csv(out / "surrender_curve.csv", index=False)
-    for name, df in models.items():
-        df.round(4).to_csv(out / f"{name}.csv", index=False)
+    for name in ("model_gold_tier", "model_full"):
+        if name in models:
+            models[name].round(4).to_csv(out / f"{name}.csv", index=False)
+        else:  # don't leave a model from an earlier, larger run next to these results
+            (out / f"{name}.csv").unlink(missing_ok=True)
     if charts:
         from lolpipe.analysis import charts as ch
 
         ch.surrender_curve_chart(curve, out / "surrender_curve.png")
-        ch.odds_ratio_chart(models["model_full"], surrender.FEATURES, out / "odds_ratios.png")
-    (out / "summary.md").write_text(surrender.summary_markdown(snap, curve, models))
+        if "model_full" in models:
+            ch.odds_ratio_chart(models["model_full"], surrender.FEATURES, out / "odds_ratios.png")
+        else:
+            (out / "odds_ratios.png").unlink(missing_ok=True)
+    (out / "summary.md").write_text(surrender.summary_markdown(snap, curve, models),
+                                    encoding="utf-8")
     return {"curve": curve, **models}
 
 
@@ -80,7 +87,8 @@ def run_regions(servers: list[str], out: Path, charts: bool = True) -> dict:
                               "95% intervals.", "Surrendered early (%)",
                               out / "surrender_rates.png")
         ch.region_odds_chart(results["tier_odds_ratios"], servers, out / "tier_odds_ratios.png")
-    (out / "summary.md").write_text(regions.summary_markdown(results, servers))
+    (out / "summary.md").write_text(regions.summary_markdown(results, servers),
+                                    encoding="utf-8")
     return results
 
 

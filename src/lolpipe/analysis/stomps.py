@@ -113,10 +113,13 @@ def summary_markdown(leads: pd.DataFrame, results: dict[str, pd.DataFrame]) -> s
     def pct(x):
         return f"{x * 100:.1f}%"
 
+    platforms = sorted(leads.match_id.str.split("_").str[0].unique())
+    servers = ", ".join(p.rstrip("1") for p in platforms)  # NA1 -> NA, EUW1 -> EUW
+
     lines = [
         "# Analysis 1: one-sided games at 15 minutes",
         "",
-        f"Sample: {len(leads):,} ranked solo games (NA, patches "
+        f"Sample: {len(leads):,} ranked solo games ({servers}, patches "
         f"{', '.join(public_patch_name(p) for p in sorted(leads.patch.unique()))}; API game "
         f"versions {', '.join(sorted(leads.patch.unique()))}) that reached 15:00, "
         "remakes excluded.",

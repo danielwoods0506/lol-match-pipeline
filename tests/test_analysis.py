@@ -167,3 +167,48 @@ def test_run_surrender_writes_results(tmp_path):
     run_surrender(processed, out, charts=False)
     assert (out / "model_full.csv").exists() and (out / "surrender_curve.csv").exists()
     assert "early surrender" in (out / "summary.md").read_text()
+
+
+def small_snap(surrenders):
+    """100 teams per tier group; `surrenders` of them gave up early in each group."""
+    rng = np.random.default_rng(0)
+    rows = []
+    for group, n in zip(("iron_emerald", "diamond_master", "gm_challenger"), surrenders,
+                        strict=True):
+        for i in range(100):
+            rows.append({"tier_group": group, "early_surrender": i < n, "won": False,
+                         "gold_deficit": rng.uniform(0, 7000), "gold_trend": rng.normal(0, 900),
+                         **{c: int(rng.integers(0, 5)) for c in (
+                             "kill_deficit", "tower_deficit", "dragon_deficit", "grub_deficit",
+                             "max_player_deaths")}})
+    return pd.DataFrame(rows)
+
+
+@pytest.mark.parametrize("surrenders, fitted", [
+    ((0, 6, 15), []),                                     # the first EUW run: none in one group
+    ((0, 45, 50), []),                                    # enough in total, but still none there
+    ((10, 12, 15), ["model_gold_tier"]),                  # enough for 3 terms, not for 9
+    ((30, 35, 40), ["model_gold_tier", "model_full"]),
+])
+def test_models_are_left_out_when_the_sample_is_too_small(surrenders, fitted):
+    from lolpipe.analysis.surrender import fit_models, summary_markdown, surrender_curve
+
+    snap = small_snap(surrenders)
+    models = fit_models(snap)
+    assert list(models) == fitted
+    text = summary_markdown(snap, surrender_curve(snap), models)
+    assert text.count("Not estimated") == 2 - len(fitted)
+
+
+def test_summary_names_the_server_of_the_games():
+    from lolpipe.analysis import stomps
+
+    fm, tm = make_tables(GAMES)
+    for t in (fm, tm):
+        t["match_id"] = t.match_id.str.replace("NA1_", "EUW1_")
+    leads = leads_at(fm, tm)
+    results = {"stomp_rates": stomp_rates(leads), "leader_win_curve": leader_win_curve(leads),
+               "comeback_rates": comeback_rates(leads),
+               "group_difference_tests": pd.DataFrame(
+                   [stomps.group_difference_test(leads, t) for t in stomps.THRESHOLDS])}
+    assert "ranked solo games (EUW, patches" in stomps.summary_markdown(leads, results)
