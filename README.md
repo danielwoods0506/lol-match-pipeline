@@ -249,9 +249,14 @@ The steps are defined once in `src/lolpipe/orchestration.py` and unit-tested; th
 turns them into tasks. Parameters (`add_per_group`, `lookback_days`) can be changed when
 triggering a run.
 
-**First run.** Pick `server` = `euw` and `add_per_group` = 100 for a small, separate data set:
-switch the DAG on, press **Trigger**, and set the two parameters. Transform rebuilds its tables
-from every raw file of that server, which is slow for thousands of games in a Windows folder.
+**First run.** Switch the DAG on, press **Trigger**, and set `add_per_group` = 100 for a small run
+(about 15 minutes, mostly downloading).
+
+**Where the data is.** Airflow keeps its own data in a Docker volume (`lolpipe-data`), separate from
+`data/` on your computer: SQLite can't write to a Windows folder mounted into a container. Only
+`results/` is shared. To start from games you already have:
+`docker compose cp data/. airflow:/opt/lolpipe/data/`, then
+`docker compose exec -u root airflow chown -R airflow:root /opt/lolpipe/data`.
 
 **New API key.** Containers read `.env` when they are created, so after changing the key run
 `docker compose up -d` again.
