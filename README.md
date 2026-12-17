@@ -22,7 +22,7 @@ and uses them to answer two player-experience questions across skill tiers:
 |---|---|
 | **Data** | 12,000 matches (NA + KR) + minute-by-minute timelines · 3 tier groups · patches 26.23–26.24 · ~700k team-minute rows |
 | **Stack** | Python 3.11+, requests, SQLite (collector state), pandas, Parquet (pyarrow), PostgreSQL 16, Apache Airflow 3, Docker, numpy, matplotlib |
-| **Engineering** | Rate-limited resumable collector · pure-function transforms · 12 data-quality checks · idempotent Postgres loads · Airflow DAG · multi-region · 78 tests (incl. against real Postgres in CI) |
+| **Engineering** | Rate-limited resumable collector · pure-function transforms · 12 data-quality checks · idempotent Postgres loads · Airflow DAG · multi-region · 83 tests (incl. against real Postgres in CI) |
 
 ## Pipeline
 
@@ -44,7 +44,7 @@ flowchart LR
         G -- yes --> K[("Postgres warehouse<br/>schema lol · keys · SQL views")]
     end
     subgraph analyze["5 · Analyze  (lolpipe-analyze)"]
-        K --> H["Stats + models<br/>Wilson CI · chi-square · logistic"]
+        F --> H["Stats + models<br/>Wilson CI · chi-square · logistic"]
         H --> I["results/<br/>CSV · charts · summary.md"]
     end
     G -- no --> J["quality_report.json<br/>exit code 1"]
@@ -252,6 +252,11 @@ triggering a run.
 **First run.** Switch the DAG on, press **Trigger**, and set `add_per_group` = 100 for a small run
 (about 15 minutes, mostly downloading).
 
+![All six tasks of the DAG succeeded](docs/images/airflow_run.png)
+
+*A full run on EUW (`add_per_group` = 100) in Docker on a Windows PC: 11 min 40 s, of which
+11 min 10 s is downloading within Riot's rate limit.*
+
 **Where the data is.** Airflow keeps its own data in a Docker volume (`lolpipe-data`), separate from
 `data/` on your computer: SQLite (the collector's state) is unreliable on a Windows folder
 mounted into a container, and thousands of small files are slow there. Only
@@ -356,6 +361,6 @@ results/               analysis outputs (aggregates only, no player IDs)
 
 ## Next steps
 
-- Load the fact tables into Postgres (`docker-compose.yml` is ready) and add an Airflow DAG for
-  collect → transform → quality → analyze.
+- Rerun the published analyses on the larger sample (23,890 games collected; the results above use
+  12,000).
 - Request a personal API key for unattended collection.
