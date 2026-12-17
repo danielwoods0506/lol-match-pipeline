@@ -18,6 +18,8 @@ from lolpipe.analysis.stomps import GROUP_LABELS, GROUP_ORDER
 
 SNAPSHOT_MINUTE = 14
 DEFICIT_BINS = [0, 1000, 2000, 3000, 4000, 5000, 6000, 8000, float("inf")]
+EVENTS_PER_TERM = 10  # common rule of thumb for a stable logistic regression
+BASE_TERMS = ["gold_deficit_k", "tier_diamond_master", "tier_gm_challenger"]
 FEATURES = {
     "gold_deficit_k": "Gold deficit (per 1k)",
     "gold_trend_k": "Deficit grew since 10:00 (per 1k)",
@@ -104,11 +106,28 @@ def model_frame(snap: pd.DataFrame) -> tuple[pd.DataFrame, pd.Series]:
     return X, snap.early_surrender.astype(float)
 
 
+def enough_events(snap: pd.DataFrame, terms: int) -> bool:
+    """Can a model with this many terms be estimated?
+
+    Needs EVENTS_PER_TERM surrenders (and non-surrenders) per term, and both outcomes in every
+    tier group: with no surrender at all in a group, its odds ratio would be zero or infinite.
+    """
+    y = snap.early_surrender
+    if min(y.sum(), (~y).sum()) < EVENTS_PER_TERM * terms:
+        return False
+    return bool((snap.groupby("tier_group").early_surrender.nunique().reindex(GROUP_ORDER) == 2
+                 ).all())
+
+
 def fit_models(snap: pd.DataFrame) -> dict[str, pd.DataFrame]:
-    """Gold + tier only, and the full model. Odds ratios with 95% Wald intervals."""
+    """Gold + tier only, and the full model. Odds ratios with 95% Wald intervals.
+
+    A model the sample is too small for is left out of the result.
+    """
     X, y = model_frame(snap)
-    base_cols = ["gold_deficit_k", "tier_diamond_master", "tier_gm_challenger"]
-    return {"model_gold_tier": fit_logit(X[base_cols], y), "model_full": fit_logit(X, y)}
+    terms = {"model_gold_tier": BASE_TERMS, "model_full": list(X.columns)}
+    return {name: fit_logit(X[cols], y) for name, cols in terms.items()
+            if enough_events(snap, len(cols))}
 
 
 def summary_markdown(snap: pd.DataFrame, curve: pd.DataFrame,
@@ -150,7 +169,12 @@ def summary_markdown(snap: pd.DataFrame, curve: pd.DataFrame,
         lines.append(f"| {bin_} | " + " | ".join(cells) + " |")
     for name, title in (("model_gold_tier", "Model 1: gold deficit + tier group"),
                         ("model_full", "Model 2: all features")):
-        lines += ["", f"## {title} (logistic regression, odds ratios)", "",
+        lines += ["", f"## {title} (logistic regression, odds ratios)", ""]
+        if name not in models:
+            lines.append(f"Not estimated: {int(snap.early_surrender.sum())} early surrenders are "
+                         "too few, or one tier group has none.")
+            continue
+        lines += [
                   "| Term | Odds ratio | 95% interval | z |", "|---|---|---|---|"]
         for r in models[name].itertuples():
             if r.term == "intercept":

@@ -31,8 +31,8 @@ services:
       - "127.0.0.1:8080:8080"
     volumes:
       - ./airflow/dags:/opt/airflow/dags
-      # A Docker volume, not ./data: SQLite (the collector's state) fails on a Windows folder
-      # mounted into a Linux container, and thousands of small files are slow there.
+      # A Docker volume, not ./data: SQLite (the collector's state) is unreliable on a Windows
+      # folder mounted into a Linux container, and thousands of small files are slow there.
       - lolpipe-data:/opt/lolpipe/data
       - ./results:/opt/lolpipe/results
     depends_on:

@@ -253,7 +253,8 @@ triggering a run.
 (about 15 minutes, mostly downloading).
 
 **Where the data is.** Airflow keeps its own data in a Docker volume (`lolpipe-data`), separate from
-`data/` on your computer: SQLite can't write to a Windows folder mounted into a container. Only
+`data/` on your computer: SQLite (the collector's state) is unreliable on a Windows folder
+mounted into a container, and thousands of small files are slow there. Only
 `results/` is shared. To start from games you already have:
 `docker compose cp data/. airflow:/opt/lolpipe/data/`, then
 `docker compose exec -u root airflow chown -R airflow:root /opt/lolpipe/data`.
